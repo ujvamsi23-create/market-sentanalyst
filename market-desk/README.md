@@ -12,7 +12,7 @@ Keep the sibling folders `market-desk` and `stock-research` together. The bundle
 | Install.cmd | Installs the npm dependencies and Python environment, builds the React assets, then launches the MongoDB configuration. Requires working npm, PyPI and Docker image access, and running Docker Desktop. |
 | Start-MongoDB.cmd | Starts the installed MERN configuration using a persistent MongoDB 8 Docker volume, per-service credentials and a loopback-only port. |
 
-Close the active launch console with **Ctrl+C** before switching modes. The next launch reuses the previous HTTP port when available or selects a free one. The URL and readiness details are written to `running.json` in the private data directory. During the first switch to an empty MongoDB installation, the launcher copies the offline accounts, login history, notebooks and preferences. Sign in again there. Subsequent changes belong to the active database. No password is supplied by default.
+Close the active launch console with **Ctrl+C** before switching modes. The default HTTP address is http://127.0.0.1:5173/. Set DESK_PORT to a different port or 0 for automatic selection. The URL and readiness details are written to `running.json` in the private data directory. During the first switch to an empty MongoDB installation, the launcher copies the offline accounts, login history, notebooks and preferences. Sign in again there. Subsequent changes belong to the active database. No password is supplied by default.
 
 ## Research sections
 

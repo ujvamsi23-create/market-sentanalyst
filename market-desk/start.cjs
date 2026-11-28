@@ -15,12 +15,17 @@ async function settings(){
  }
  return require('./vault.cjs').read(settingsPath);
 }
+function getPort(value='5173'){
+ if(!/^\d+$/.test(value)||Number(value)>65535)throw Error('DESK_PORT must be a whole number from 0 to 65535.');
+ return Number(value);
+}
 async function main(){
+ const requestedPort=getPort(process.env.DESK_PORT);
  const cfg=await settings(),mode=process.argv.includes('--offline')?'sqlite':'mongo';
  const runFile=path.join(privateDir,'running.json'),lock=path.join(privateDir,'desk.lock');
  for(let attempt=0;attempt<2;attempt++){
   try{fs.writeFileSync(lock,String(process.pid),{flag:'wx'});break;}
-  catch(err){if(err.code!=='EEXIST')throw err;const pid=Number(fs.readFileSync(lock,'utf8'));if(!(pid>0))throw Error('Invalid existing desk lock.');let alive=true;try{process.kill(pid,0);}catch(x){if(x.code==='ESRCH')alive=false;}if(alive){let info={};try{info=JSON.parse(fs.readFileSync(runFile));}catch{}console.log('Desk already running or starting, PID '+pid+' '+(info.url||''));return;}fs.unlinkSync(lock);if(attempt===1)throw Error('Desk lock changed. Retry launch.');}
+  catch(err){if(err.code!=='EEXIST')throw err;const pid=Number(fs.readFileSync(lock,'utf8'));if(!(pid>0))throw Error('Invalid existing desk lock.');let alive=true;try{process.kill(pid,0);}catch(x){if(x.code==='ESRCH')alive=false;}if(alive){let info={};try{info=JSON.parse(fs.readFileSync(runFile));}catch{}if(info.pid===pid&&requestedPort&&info.port!==requestedPort)throw Error('The desk already runs on port '+info.port+'. Stop that instance before starting on '+requestedPort+'.');console.log('Desk already running or starting, PID '+pid+' '+(info.url||''));return;}fs.unlinkSync(lock);if(attempt===1)throw Error('Desk lock changed. Retry launch.');}
  }
  process.on('exit',()=>{try{if(fs.readFileSync(lock,'utf8')===String(process.pid))fs.unlinkSync(lock);}catch{}});
  const accountKey=crypto.hkdfSync('sha256',Buffer.from(cfg.identity,'hex'),Buffer.alloc(0),Buffer.from('desk-account-records'),32);
@@ -66,12 +71,14 @@ async function main(){
  const deadline=Date.now()+30000;
  while(Object.values(services).some(s=>!s.ready())&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
  const checks=Object.fromEntries(await Promise.all(Object.entries(services).map(async([k,s])=>[k,await s.call('health')])));
- const app=gateway(services,mode);let preferred=0;try{preferred=JSON.parse(fs.readFileSync(runFile)).port||0;}catch{}
- const listen=port=>new Promise((resolve,reject)=>{const s=app.listen(port,'127.0.0.1',()=>resolve(s));s.once('error',reject);});
- let server;try{server=await listen(preferred);}catch(err){if(err.code!=='EADDRINUSE')throw err;server=await listen(0);}
+ const app=gateway(services,mode);
+ const server=await new Promise((resolve,reject)=>{
+  const listener=app.listen(requestedPort,'127.0.0.1',()=>resolve(listener));
+  listener.once('error',err=>reject(err.code==='EADDRINUSE'?Error('Local port '+requestedPort+' is already in use. Close the other listener or set DESK_PORT to another port.'):err));
+ });
  const port=server.address().port,url='http://127.0.0.1:'+port+'/';
  fs.writeFileSync(runFile,JSON.stringify({url,port,pid:process.pid,database:mode,started:new Date().toISOString(),checks},null,2),{mode:0o600});
  console.log('Indian Market Desk is listening at '+url+'\nDatabase: '+mode+'\nServices: '+Object.keys(checks).join(', ')+'\nPrivate data: '+privateDir);
 }
 if(require.main===module)main().catch(e=>{console.error(e.message);process.exit(1);});
-module.exports={settings};
+module.exports={settings,getPort};

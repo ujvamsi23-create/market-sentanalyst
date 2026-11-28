@@ -12,7 +12,7 @@ cd market-sentanalyst
 node tools/release.cjs
 ```
 
-On Windows, double-click **Start-Desk.cmd** inside the clone. The first launch installs dependencies, tests the release and prints an address on a free loopback port. Open the printed address in your browser. Create your own account on each device. Subsequent launches reuse that device's saved users, login history, watchlists and journal.
+On Windows, double-click **Start-Desk.cmd** inside the clone. The first launch installs dependencies, tests the release and listens at http://127.0.0.1:5173/. Open the printed address in your browser. A busy port produces an error. Set DESK_PORT to another number, or 0 to select a free port. Create your own account on each device. Subsequent launches reuse that device's saved users, login history, watchlists and journal.
 
 The default launch uses SQLite. For the full MongoDB configuration, start Docker Desktop and run `node tools/release.cjs --mongo`. The app creates a persistent local MongoDB volume and uses a separate free loopback port for the database. Close the current server before switching modes or restarting into a new release.
 
