@@ -1,0 +1,23 @@
+name: indian-market-desk
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DESK_MONGO_PORT}:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: deskadmin
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_ROOT}
+      IDENTITY_PASS: ${IDENTITY_PASS}
+      NOTEBOOK_PASS: ${NOTEBOOK_PASS}
+    volumes:
+      - deskdb:/data/db
+      - ./init-mongo.js:/docker-entrypoint-initdb.d/desk.js:ro
+    healthcheck:
+      test: ["CMD","mongosh","--quiet","--eval","quit(db.adminCommand({ping:1}).ok ? 0 : 1)"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+volumes:
+  deskdb: {}
+

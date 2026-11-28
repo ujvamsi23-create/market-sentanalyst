@@ -1,0 +1,15 @@
+{
+  "name": "indian-market-desk",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node start.cjs",
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "mongodb": "6.18.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

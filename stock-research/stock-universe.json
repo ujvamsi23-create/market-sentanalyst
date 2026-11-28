@@ -1,0 +1,116 @@
+{
+  "asOf": "2026-11-16",
+  "universe": [
+    "TCS"
+  ],
+  "universeSource": "Observed sample only; not the NSE universe",
+  "universeDate": "2026-11-16",
+  "companies": [
+    {
+      "symbol": "TCS",
+      "name": "Tata Consultancy Services Ltd",
+      "sector": "IT services",
+      "source": "https://nesliferesearch.com/education/",
+      "capturedAt": "2026-11-16",
+      "marketCapCr": 866966,
+      "equityCr": 107240,
+      "borrowingsCr": 11283,
+      "quoteDate": null,
+      "price": null,
+      "pe": null,
+      "peerPe": null,
+      "observedSport": 61,
+      "observedTrend": "Valid (Moderate, 10 years)",
+      "financials": [
+        {
+          "year": 2017,
+          "price": 1273,
+          "tax": 8156,
+          "dividend": 9225,
+          "sales": 117966
+        },
+        {
+          "year": 2018,
+          "price": 1741,
+          "tax": 8212,
+          "dividend": 9576,
+          "sales": 123104
+        },
+        {
+          "year": 2019,
+          "price": 2197,
+          "tax": 10001,
+          "dividend": 11362,
+          "sales": 146463
+        },
+        {
+          "year": 2020,
+          "price": 1972,
+          "tax": 9801,
+          "dividend": 27580,
+          "sales": 156949
+        },
+        {
+          "year": 2021,
+          "price": 3159,
+          "tax": 11198,
+          "dividend": 14002,
+          "sales": 164177,
+          "pat": 32562,
+          "opm": 28.35,
+          "roce": null
+        },
+        {
+          "year": 2022,
+          "price": 3364,
+          "tax": 13238,
+          "dividend": 15764,
+          "sales": 191754,
+          "pat": 38449,
+          "opm": 27.7,
+          "roce": 39.7
+        },
+        {
+          "year": 2023,
+          "price": 3290,
+          "tax": 14604,
+          "dividend": 42303,
+          "sales": 225458,
+          "pat": 42303,
+          "opm": 26.3,
+          "roce": 43.1
+        },
+        {
+          "year": 2024,
+          "price": 3671,
+          "tax": 15898,
+          "dividend": 26737,
+          "sales": 240893,
+          "pat": 46099,
+          "opm": 26.7,
+          "roce": 46.8
+        },
+        {
+          "year": 2025,
+          "price": 3463,
+          "tax": 16534,
+          "dividend": 45869,
+          "sales": 255324,
+          "pat": 48797,
+          "opm": 26.4,
+          "roce": 46.9
+        },
+        {
+          "year": 2026,
+          "price": 2259,
+          "tax": 16033,
+          "dividend": 40058,
+          "sales": 267021,
+          "pat": 49454,
+          "opm": 27.1,
+          "roce": 41.7
+        }
+      ]
+    }
+  ]
+}

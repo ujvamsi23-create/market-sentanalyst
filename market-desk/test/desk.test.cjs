@@ -1,0 +1,76 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
+const {worker}=require('../workers.cjs'),{gateway}=require('../gateway.cjs'),{notebookCipher}=require('../services.cjs');
+const {metrics,expiry,position}=require('../public/analytics.js'),{parseFund,parseStock}=require('../feeds.cjs');
+test('Daily indicators, cash sizing and multi-leg expiry',()=>{
+ assert.equal(metrics(Array.from({length:50},(_,i)=>({close:i+1}))).sma50,25.5);
+ assert.equal(metrics(Array.from({length:15},()=>({close:100}))).rsi,50);
+ assert.equal(metrics(Array.from({length:15},(_,i)=>({close:10+i}))).rsi,100);
+ assert.equal(position(100000,1,1000,970).qty,33);assert.equal(position(10000,1,100,100),null);
+ const call={type:'call',side:'buy',qty:1,strike:100,premium:7},leg2={...call,side:'sell',strike:110,premium:3};
+ const r=expiry([call,leg2],100,50);assert.equal(r.best,300);assert.equal(r.worst,-200);assert.deepEqual(r.roots,[104]);
+ assert.equal(expiry([{...call,side:'sell'}],100,1).worst,-Infinity);
+ assert.equal(expiry([{...call,type:'put'}],100,1).best,93);assert.equal(expiry([call],100,0),null);
+});
+test('Market adapters retain source dates, prices and scheme identities',()=>{
+ const payload={meta:{scheme_code:119018,scheme_name:'Fixture fund'},data:[{date:'20-11-2026',nav:'10.25'},{date:'19-11-2026',nav:'10.1'}]};
+ const data=parseFund('119018',payload);assert.equal(data.price,10.25);assert.equal(data.asOf,'2026-11-20');assert.throws(()=>parseFund('118955',payload));
+ const quote={chart:{result:[{meta:{symbol:'TCS.NS',currency:'INR',regularMarketPrice:150,regularMarketTime:1700000000},timestamp:[1699900000,1700000000],indicators:{quote:[{close:[140,149]}]}}]}};
+ assert.equal(parseStock('TCS',quote).price,150);assert.throws(()=>parseStock('INFY',quote));
+});
+test('Notebook encryption verifies content and owner',()=>{
+ const c=notebookCipher(crypto.randomBytes(32)),box=c.encrypt('alice',{note:'private'});
+ assert.deepEqual(c.decrypt('alice',box),{note:'private'});assert.throws(()=>c.decrypt('bob',box));assert.throws(()=>c.decrypt('alice',{...box,tag:Buffer.alloc(16).toString('base64')}));
+});
+test('Official daily reports recognise both AMFI layouts and NSE dated ordinary equities',()=>{
+ const {parseAMFI,parseNSE}=require('../bulk.cjs');
+ const rows=parseAMFI('119018;ISIN;-;HDFC;Direct;Growth;1298.5710;20-Nov-2026\n118955;ISIN;-;Older layout;19.95;19-Nov-2026\n119999;ISIN;-;Invalid;10;31-Feb-2026');
+ assert.equal(rows['119018'].name,'HDFC · Direct · Growth');assert.equal(rows['118955'].price,19.95);assert.equal(rows['119999'],undefined);
+ const file='SYMBOL, SERIES, DATE1, CLOSE_PRICE\nTCS, EQ, 20-Nov-2026, 2376.2\nFUND, XX, 20-Nov-2026, 99';
+ assert.equal(parseNSE(file,'2026-11-20').TCS.price,2376.2);assert.equal(Object.keys(parseNSE(file,'2026-11-19')).length,0);
+});
+test('Provider outage returns identifiable dated observations and explicit gaps',async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'desk-feeds-'));const oldRoot=process.env.DESK_PRIVATE,original=global.fetch;process.env.DESK_PRIVATE=root;global.fetch=async()=>{throw Error('fixture offline');};
+ try{
+  const {handle}=require('../feeds.cjs');const s=await handle('stock',{symbol:'TCS'});assert.match(s.delivery,/snapshot/);assert.equal(s.history.length,50);
+  const f=await handle('fund',{symbol:'119018'});assert.equal(f.price,1298.571);assert.equal(f.asOf,'2026-11-20');assert.equal((await handle('search',{q:'HDFC'})).items.length,2);
+  await assert.rejects(handle('stock',{symbol:'UNSEEN'}),{status:503});
+  global.fetch=async()=>({ok:true,json:async()=>({meta:{scheme_code:119018,scheme_name:'test'},data:[{date:'21-11-2026',nav:'11'}]})});
+  assert.equal((await handle('fund',{symbol:'119018'})).delivery,'Provider response');
+  assert.equal((await handle('fund',{symbol:'119018'})).delivery,'Local cache');
+ }finally{global.fetch=original;if(oldRoot)process.env.DESK_PRIVATE=oldRoot;else delete process.env.DESK_PRIVATE;fs.rmSync(root,{recursive:true,force:true});}
+});
+test('Gateway, separate workers, persistent accounts, isolation, revocation and scorer',{timeout:75000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desk-test-')),env={...process.env,DESK_PRIVATE:dir,DESK_DB:'sqlite',DESK_NOTE_KEY:crypto.randomBytes(32).toString('hex'),DESK_AUTH_KEY:crypto.randomBytes(32).toString('hex'),NODE_NO_WARNINGS:'1',PYTHONDONTWRITEBYTECODE:'1',PYTHONIOENCODING:'utf-8'};
+ const workers={};const start=k=>{workers[k]=worker(k,env);};
+ for(const role of ['identity','notebook','feeds','scorer'])start(role);
+ const pipe=process.platform==='win32'?'//./pipe/desk-test-'+crypto.randomUUID():path.join(dir,'test.sock'),app=gateway(workers,'sqlite'),server=http.createServer(app);
+ t.after(async()=>{for(const w of Object.values(workers))w.close();await new Promise(r=>server.close(r));await new Promise(r=>setTimeout(r,200));fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100});});
+ async function wait(){const end=Date.now()+12000;while(!Object.values(workers).every(w=>w.ready())&&Date.now()<end)await new Promise(r=>setTimeout(r,50));assert.ok(Object.values(workers).every(w=>w.ready()));}
+ await wait();await new Promise((resolve,reject)=>server.listen(pipe,resolve).once('error',reject));
+ function request(route,body,cookie,headers={}){
+  return new Promise((resolve,reject)=>{const req=http.request({socketPath:pipe,path:route,method:body?'POST':'GET',headers:{host:'127.0.0.1:5001',...(body?{origin:'http://127.0.0.1:5001','content-type':'application/json'}:{}),...(cookie?{cookie}:{}),...headers}},res=>{
+   const parts=[];res.on('data',p=>parts.push(p));res.on('end',()=>{const raw=Buffer.concat(parts).toString();resolve({status:res.statusCode,body:res.headers['content-type']?.includes('application/json')?JSON.parse(raw):raw,cookie:res.headers['set-cookie']?.[0]});});
+  });req.on('error',reject);req.end(body?JSON.stringify(body):undefined);});
+ }
+ assert.equal((await request('/health')).status,200);assert.equal((await request('/api/book')).status,401);
+ assert.match((await request('/')).body,/Indian Market Desk/);
+ for(const file of ['app.js','react-runtime.js','analytics.js','desk.css'])assert.equal((await request('/assets/'+file)).status,200);
+ const cred={username:'alice',password:crypto.randomBytes(18).toString('hex'),remember:true};
+ assert.equal((await request('/api/register',cred,null,{origin:'http://unrelated.invalid'})).status,403);
+ assert.equal((await request('/api/register',cred,null,{host:'untrusted.invalid:5001'})).status,403);
+ const a=await request('/api/register',cred);assert.equal(a.status,200);assert.match(a.cookie,/HttpOnly/);assert.match(a.cookie,/SameSite=Strict/);assert.match(a.cookie,/Max-Age=/);
+ const aCookie=a.cookie.split(';')[0];assert.equal(a.body.previousLogin,null);assert.equal(a.body.token,undefined);
+ const b=await request('/api/register',{...cred,username:'bob'});assert.equal(b.status,200);const bCookie=b.cookie.split(';')[0];
+ assert.equal((await request('/api/book/save',{kind:'Journal',symbol:'TCS',note:'test-only thesis',owner:'bob'},aCookie)).body.entries[0].symbol,'TCS');
+ assert.equal((await request('/api/book',null,bCookie)).body.entries.length,0);assert.equal((await request('/api/book/preference',{home:'Swing'},aCookie)).body.home,'Swing');
+ const scorer=await request('/scorer/',null,aCookie);assert.match(scorer.body,/fetch\('\/scorer'\+path/);assert.match(scorer.body,/desk-alice-stock-research/);assert.match((await request('/scorer/rulebook.md',null,aCookie)).body,/Rulebook/);
+ assert.ok((await request('/scorer/api/dataset',null,aCookie)).body.universe.length>1000);
+ assert.ok((await request('/scorer/api/status',null,aCookie)).body.csrfToken);
+ assert.notEqual((await request('/scorer/api/stop',{},aCookie)).status,200);
+ const next=await request('/api/login',cred);assert.equal(next.body.previousLogin,a.body.login);const newer=next.cookie.split(';')[0];
+ workers.identity.close();workers.notebook.close();await new Promise(r=>setTimeout(r,200));start('identity');start('notebook');await wait();
+ assert.equal((await request('/api/me',null,newer)).body.username,'alice');const recovered=(await request('/api/book',null,newer)).body;assert.equal(recovered.home,'Swing');assert.equal(recovered.entries[0].note,'test-only thesis');
+ assert.equal((await request('/api/revoke',{},newer)).status,200);assert.equal((await request('/api/me',null,aCookie)).status,401);assert.equal((await request('/api/me',null,newer)).status,401);
+ assert.equal((await request('/api/logout',{},bCookie)).status,200);assert.equal((await request('/api/me',null,bCookie)).status,401);
+});

@@ -1,0 +1,70 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
+const {gateway}=require('./gateway.cjs'),{worker}=require('./workers.cjs');
+const privateDir=process.env.DESK_PRIVATE||path.join(process.env.LOCALAPPDATA||os.homedir(),'IndianMarketDesk');
+const settingsPath=path.join(privateDir,'settings.json');
+function openBrowser(port){
+ if(process.platform!=='win32'||!process.argv.includes('--open')||!Number.isInteger(port)||port<1||port>65535)return;
+ const browser=require('node:child_process').spawn('explorer.exe',['http://127.0.0.1:'+port+'/'],{stdio:'ignore',windowsHide:true,detached:true});
+ browser.on('error',()=>console.log('Open the printed address in your browser.'));browser.unref();
+}
+async function freePort(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const port=s.address().port;s.close(()=>resolve(port));});});}
+async function settings(){
+ fs.mkdirSync(privateDir,{recursive:true,mode:0o700});
+ if(!fs.existsSync(settingsPath)){
+  const rand=()=>crypto.randomBytes(32).toString('hex');
+  const initial={noteKey:rand(),root:rand(),identity:rand(),notebook:rand(),mongoPort:await freePort(),identityFormat:2};
+  require('./vault.cjs').write(settingsPath,initial,true);
+ }
+ return require('./vault.cjs').read(settingsPath);
+}
+async function main(){
+ const cfg=await settings(),mode=process.argv.includes('--offline')?'sqlite':'mongo';
+ const runFile=path.join(privateDir,'running.json'),lock=path.join(privateDir,'desk.lock');
+ for(let attempt=0;attempt<2;attempt++){
+  try{fs.writeFileSync(lock,String(process.pid),{flag:'wx'});break;}
+  catch(err){if(err.code!=='EEXIST')throw err;const pid=Number(fs.readFileSync(lock,'utf8'));if(!(pid>0))throw Error('Invalid existing desk lock.');let alive=true;try{process.kill(pid,0);}catch(x){if(x.code==='ESRCH')alive=false;}if(alive){let info={};try{info=JSON.parse(fs.readFileSync(runFile));}catch{}console.log('Desk already running or starting, PID '+pid+' '+(info.url||''));if(info.pid===pid)openBrowser(info.port);return;}fs.unlinkSync(lock);if(attempt===1)throw Error('Desk lock changed. Retry launch.');}
+ }
+ process.on('exit',()=>{try{if(fs.readFileSync(lock,'utf8')===String(process.pid))fs.unlinkSync(lock);}catch{}});
+ const accountKey=crypto.hkdfSync('sha256',Buffer.from(cfg.identity,'hex'),Buffer.alloc(0),Buffer.from('desk-account-records'),32);
+ const authKey=Buffer.from(accountKey).toString('hex');
+ if(cfg.identityFormat!==2){
+  const file=path.join(privateDir,'sqlite','identity.sqlite');
+  if(fs.existsSync(file)){
+   const {DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(file);
+   try{db.exec('BEGIN IMMEDIATE');const convert=db.prepare('UPDATE records SET value=? WHERE id=?');
+    const cipher=require('./services.cjs').notebookCipher(Buffer.from(authKey,'hex'));
+    for(const row of db.prepare('SELECT id,value FROM records').all()){
+     const value=JSON.parse(row.value);if(value.iv&&value.tag&&value.data){cipher.decrypt(row.id,value);continue;}
+     convert.run(JSON.stringify(cipher.encrypt(row.id,value)),row.id);
+    }
+    db.exec('COMMIT');
+   }finally{db.close();}
+  }
+  cfg.identityFormat=2;require('./vault.cjs').write(settingsPath,cfg);
+ }
+ if(mode==='mongo'){
+  require.resolve('mongodb');
+  const docker=spawnSync('docker',['compose','up','-d','--wait','--wait-timeout','90'],{cwd:__dirname,env:{...process.env,DESK_MONGO_PORT:String(cfg.mongoPort),DB_ROOT:cfg.root,IDENTITY_PASS:cfg.identity,NOTEBOOK_PASS:cfg.notebook},stdio:'inherit',windowsHide:true,timeout:150000});
+  if(docker.status!==0)throw Error('MongoDB did not start. Check Docker Desktop or use the offline launcher.');
+  await require('./migrate.cjs').migrate(privateDir,cfg);
+ }
+ const base=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','SYSTEMROOT','WINDIR','COMSPEC','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','PROGRAMFILES','PATHEXT','DESK_PYTHON'].includes(k.toUpperCase())));
+ Object.assign(base,{DESK_PRIVATE:privateDir,DESK_DB:mode,DESK_MONGO_PORT:String(cfg.mongoPort),PYTHONIOENCODING:'utf-8',PYTHONDONTWRITEBYTECODE:'1',NODE_NO_WARNINGS:'1'});
+ const services={};
+ const close=()=>Object.values(services).forEach(s=>s.close());
+ process.on('exit',close);process.on('SIGINT',()=>process.exit(0));process.on('SIGTERM',()=>process.exit(0));
+ for(const name of ['identity','notebook','feeds','scorer'])services[name]=worker(name,{...base,...(['identity','notebook'].includes(name)?{DESK_DB_PASSWORD:cfg[name]}:{}),...(name==='identity'?{DESK_AUTH_KEY:authKey}:{}),...(name==='notebook'?{DESK_NOTE_KEY:cfg.noteKey}:{})});
+ const deadline=Date.now()+30000;
+ while(Object.values(services).some(s=>!s.ready())&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
+ const checks=Object.fromEntries(await Promise.all(Object.entries(services).map(async([k,s])=>[k,await s.call('health')])));
+ const app=gateway(services,mode);let preferred=0;try{preferred=JSON.parse(fs.readFileSync(runFile)).port||0;}catch{}
+ const listen=port=>new Promise((resolve,reject)=>{const s=app.listen(port,'127.0.0.1',()=>resolve(s));s.once('error',reject);});
+ let server;try{server=await listen(preferred);}catch(err){if(err.code!=='EADDRINUSE')throw err;server=await listen(0);}
+ const port=server.address().port,url='http://127.0.0.1:'+port+'/';
+ fs.writeFileSync(runFile,JSON.stringify({url,port,pid:process.pid,database:mode,started:new Date().toISOString(),checks},null,2),{mode:0o600});
+ console.log('Indian Market Desk is listening at '+url+'\nDatabase: '+mode+'\nServices: '+Object.keys(checks).join(', ')+'\nPrivate data: '+privateDir);
+ openBrowser(port);
+}
+if(require.main===module)main().catch(e=>{console.error(e.message);process.exit(1);});
+module.exports={settings};
