@@ -36,7 +36,7 @@
       h('div',{className:'series-grid'},h('div',{className:'series-axis'},h('span',null,format(high)),h('span',null,format((low+high)/2)),h('span',null,format(low))),
         h('svg',{viewBox:'0 0 1000 180',preserveAspectRatio:'none',role:'img','aria-label':(fund?'NAV':'Closing price')+' in rupees from '+data[0].date+' to '+data.at(-1).date,onPointerMove:pointAt,onPointerDown:pointAt},
           ...[12,90,168].map(v=>h('line',{key:v,x1:0,x2:1000,y1:v,y2:v,className:'grid-line'})),
-          h('polygon',{points:'0,180 '+paths+' 1000,180',fill:'#dceee0'}),h('polyline',{points:paths,className:'series-line'}),
+          h('polygon',{points:'0,180 '+paths+' 1000,180'}),h('polyline',{points:paths,className:'series-line'}),
           h('line',{x1:x(active),x2:x(active),y1:0,y2:180,className:'cursor-line'}))),
       h('div',{className:'series-dates'},h('span',null,data[0].date),h('span',null,data.at(-1).date)),
       h('label',{className:'series-slider'},'Inspect a date',h('input',{type:'range',min:0,max:data.length-1,step:1,value:active,'aria-valuetext':point.date+', '+format(point.close)+' rupees',onChange:e=>setPicked(Number(e.target.value))})));
@@ -50,7 +50,7 @@
     return h('figure',{className:'series'},h('figcaption',null,h('strong',null,'Gross P&L at expiry'),h('span',null,'₹ per strategy')),
       h('div',{className:'series-grid'},h('div',{className:'series-axis'},h('span',null,fmt(high)),h('span',null,fmt(low))),
       h('svg',{viewBox:'0 0 1000 180',preserveAspectRatio:'none',role:'img','aria-label':'Gross option payoff across the displayed expiry prices.'},
-        h('rect',{x:0,y:0,width:1000,height:y(0),fill:'#ecf5eb'}),h('rect',{x:0,y:y(0),width:1000,height:180-y(0),fill:'#f9efeb'}),
+        h('rect',{x:0,y:0,width:1000,height:y(0),className:'gain-field'}),h('rect',{x:0,y:y(0),width:1000,height:180-y(0),className:'loss-field'}),
         h('line',{x1:0,x2:1000,y1:y(0),y2:y(0),className:'cursor-line'}),
         h('polyline',{points:rows.map(r=>x(r.spot)+','+y(r.pnl)).join(' '),className:'series-line'}))),
       h('div',{className:'series-dates'},h('span',null,'Spot ₹'+fmt(start)),h('span',null,'₹'+fmt(end))),

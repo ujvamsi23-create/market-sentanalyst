@@ -130,7 +130,7 @@ class ProviderTests(unittest.TestCase):
         h = FakeHandler('/')
         h.do_GET()
         self.assertEqual(h.status, 200)
-        self.assertIn(b'Indian stock data connection', h.wfile.getvalue())
+        self.assertIn(b'Parallax | Signal lab', h.wfile.getvalue())
         self.assertEqual(h.response_headers['X-Frame-Options'], 'DENY')
 
     def test_cross_origin_mutation_rejected(self):

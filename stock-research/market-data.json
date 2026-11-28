@@ -26298,7 +26298,7 @@
       "price": 2405.0,
       "pe": 15.9,
       "peerPe": 17.247782715621206,
-      "observedSport": 61,
+      "referenceGrowthScore": 61,
       "observedTrend": "Valid (Moderate, 10 years)",
       "financials": [
         {

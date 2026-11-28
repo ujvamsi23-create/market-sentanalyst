@@ -28,7 +28,8 @@ function gateway(services,mode){
  for(const action of ['stock','fund','search'])app.get('/api/'+action,api(async(req,res)=>res.json(await services.feeds.call(action,{symbol:req.query.symbol,q:req.query.q}))));
  app.get('/scorer/',(req,res)=>{
   const html=fs.readFileSync(path.join(legacy,'stock-scorer.html'),'utf8').replace("fetch(path,options)","fetch('/scorer'+path,options)").replaceAll("'stock-research-v1'","'desk-"+req.user.username+"-stock-research-v1'").replaceAll("'stock-recent'","'desk-"+req.user.username+"-stock-recent'").replaceAll('localStorage','sessionStorage');
-  res.type('html').send(html);
+  const view = req.query.view === 'desk' ? 'desk-embed' : 'lab-standalone';
+  res.type('html').send(html.replace('<body>', '<body class="hosted '+view+'">').replace('</style>', '@font-face{font-family:"Barlow Semi Condensed";src:url("/assets/fonts/barlow-semi-condensed-600.ttf") format("truetype");font-weight:600;font-display:swap}</style>'));
  });
  app.get('/scorer/rulebook.md',(req,res)=>res.type('text/plain').sendFile(path.join(__dirname,'rulebook.md')));
  for(const action of ['status','dataset','diagnose','nse-tools'])app.get('/scorer/api/'+action,api(async(req,res)=>res.json(await services.scorer.call(action,{server:req.query.server}))));

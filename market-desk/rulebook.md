@@ -20,7 +20,7 @@ Options gross expiry P&L sums intrinsic value minus premium for each long leg an
 
 The following document records the original reconstruction and its initial dataset on 16 November 2026. The later dated export above uses the updated market evidence.
 
-# Stock Research Rulebook
+# Parallax Signal Lab Rulebook
 
 Version 1.0 • Inspected 16 November 2026 • Indian ordinary equities
 
@@ -34,12 +34,12 @@ The public interface has two company-search workflows, annual breakdowns, raw-da
 
 | Feature | Observed behaviour | Confidence |
 |---|---|---|
-| MDSPORT | Five parameters, five annual periods, maximum 100 | Direct observation |
+| Reference growth score | Five parameters, five annual periods, maximum 100 | Direct observation |
 | Growth inputs | Sales, PAT, operating profit margin, ROCE, tax | Direct observation |
 | Individual cell | Integer score from 0 to 4 | Direct observation |
 | Watchlist | Score 50–75 | Explicit source label |
 | Debt flag | NCL/total equity below 0.3 passes | Direct observation |
-| MPTDS inputs | Annual price, tax, total dividend, sales | Direct observation |
+| Reference trend inputs | Annual price, tax, total dividend, sales | Direct observation |
 | Moderate | Annual change ≥5% and R² ≥0.25 | Explicit setting |
 | Strict | Annual change ≥10% and R² ≥0.55 | Explicit setting |
 | Period | Latest five annual observations or maximum available, up to ten | Explicit setting |
@@ -61,7 +61,7 @@ The original growth screen returned **61/100, Watchlist** on the inspection date
 
 The growth screen showed market cap ₹866,966 crore and borrowings/equity approximately 0.11. The trend screen separately showed ₹869,247 crore. These were separate retrievals; the reason for the discrepancy was not established. The sample keeps the growth-screen market cap and makes no claim that either is a current, exchange-verified value.
 
-At Moderate sensitivity over March 2017–March 2026, the source returned **MPTDS Valid**:
+At Moderate sensitivity over March 2017–March 2026, the source returned a **Valid** trend verdict:
 
 | Series | Displayed annual change | Displayed R² |
 |---|---:|---:|
@@ -72,7 +72,7 @@ At Moderate sensitivity over March 2017–March 2026, the source returned **MPTD
 
 Annual prices are historical March closes, not today's tradable quote. The supplied data does not contain a verified current quote, current P/E or peer P/E. TCS therefore appears as **Needs data** in the local buy screen despite having computable historical growth and trend results.
 
-## 3. Local growth reconstruction
+## 3. Growth Vector calculation
 
 These thresholds are proposed, not confirmed source rules. They reproduce the observed TCS score cells, but one company cannot identify all original cutoffs or edge cases.
 
@@ -90,7 +90,7 @@ Add five parameters across five years: 25 cells × four points = 100 maximum. Ex
 
 The local labels are: ≥76 strong growth signal, 50–75 Watchlist, below 50 weak growth. Only the middle interval was explicitly verified on the original site. The ≥76 and <50 labels are local conventions. A growth label is separate from the final research screen.
 
-## 4. Local trend reconstruction
+## 4. Trend Orbit calculation
 
 Use ordinary least squares against calendar year for the selected five to ten annual observations:
 
@@ -157,7 +157,7 @@ The standalone file works offline. Connected mode uses the companion localhost s
 | Similar two-tool layout, company selection, year breakdown, raw tables | Yes |
 | Five/ten-year choice and Moderate/Strict settings | Yes |
 | Regression cards with history sparklines | Yes, reconstructed normalization |
-| Original exact SPORT scoring algorithm | Not recovered; proposed bands labelled |
+| Exact reference growth formula | Not recovered; proposed bands labelled |
 | Original name-to-ticker autocomplete | No; lookup across the imported or downloaded NSE universe |
 | Automatic financial fetching | Added in connected mode from public Screener tables; original backend not recovered |
 | Local data retention | Browser local storage when available; download JSON to retain a portable copy |
@@ -165,7 +165,7 @@ The standalone file works offline. Connected mode uses the companion localhost s
 | Complete current-market ranking already populated | No; complete data was not available |
 | Independent source verification, backtesting, trade execution | Not included |
 
-Source statements and the TCS observations above were inspected through the public UI. They should not be represented as independently verified financial facts. The HTML identifies itself as an independent reconstruction and does not impersonate the source organization.
+Source statements and the TCS observations above were inspected through the public UI. They should not be represented as independently verified financial facts. The Methodology view identifies the reference observations and the independently chosen thresholds.
 
 ## 8. Connected setup and free data sources
 

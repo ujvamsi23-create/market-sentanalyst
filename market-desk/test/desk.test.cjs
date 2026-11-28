@@ -54,7 +54,7 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
   });req.on('error',reject);req.end(body?JSON.stringify(body):undefined);});
  }
  assert.equal((await request('/health')).status,200);assert.equal((await request('/api/book')).status,401);
- assert.match((await request('/')).body,/Indian Market Desk/);
+ assert.match((await request('/')).body,/Parallax/);
  for(const file of ['app.js','react-runtime.js','analytics.js','desk.css'])assert.equal((await request('/assets/'+file)).status,200);
  const cred={username:'alice',password:crypto.randomBytes(18).toString('hex'),remember:true};
  assert.equal((await request('/api/register',cred,null,{origin:'http://unrelated.invalid'})).status,403);

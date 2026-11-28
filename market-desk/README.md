@@ -1,4 +1,4 @@
-# Indian Market Desk
+# Parallax market terminal
 
 Open the URL printed by the launcher, then choose **Create a local account**. Every service runs on the Windows computer. The public providers receive requested symbols or scheme searches. The app keeps local passwords, login history, watchlists and journal entries out of provider requests.
 
@@ -18,13 +18,13 @@ Close the active launch console with **Ctrl+C** before switching modes. The defa
 
 | Section | Use |
 |---|---|
-| Stocks | Look up a ticker, compare daily closes, refresh automatically once per minute while the tab is visible and save a symbol. Quotes can be delayed. The page displays its provider, timestamp and delivery method. |
-| Scorer | Run the original MDSPORT and MPTDS reconstructions, inspect the data, rank the loaded universe, export CSV, or refresh companies. Prices alone cannot establish a buy candidate. |
-| Funds | Search Indian schemes by name or AMFI code, read dated daily NAVs and history, and save schemes to the watchlist. |
-| Swing | Review 20- and 50-session simple moving averages and 14-session Wilder RSI, then calculate whole-share cash positions from capital, entry and stop. |
-| Options | Enter one to four call or put legs sharing an underlying and expiry. Set the lot size and premiums to see break-evens, bounded or unbounded profit/loss, and an expiry scenario table. Quotes and chain selection are manual in this section. |
-| Notebook | Store and remove private watchlist and journal entries. |
-| Account | Review past sign-ins, set the home section, view service health or revoke every session. |
+| Equity tape | Look up a ticker, compare daily closes, refresh automatically once per minute while the tab is visible and save a symbol. Quotes can be delayed. The page displays its provider, timestamp and delivery method. |
+| Signal lab | Run Growth Vector and Trend Orbit, inspect the data, rank the loaded universe, export CSV, or refresh companies. Prices alone cannot establish a buy candidate. |
+| Fund explorer | Search Indian schemes by name or AMFI code, read dated daily NAVs and history, and save schemes to the watchlist. |
+| Swing desk | Review 20- and 50-session simple moving averages and 14-session Wilder RSI, then calculate whole-share cash positions from capital, entry and stop. |
+| Payoff studio | Enter one to four call or put legs sharing an underlying and expiry. Set the lot size and premiums to see break-evens, bounded or unbounded profit/loss, and an expiry scenario table. Quotes and chain selection are manual in this section. |
+| Field notes | Store and remove private watchlist and journal entries. |
+| System console | Review past sign-ins, set the home section, view service health or revoke every session. |
 
 The separate `rulebook.md` documents the source observations, reconstructed rules, eligibility and assumptions. `current-screen.csv` contains the 22 November 2026 screening export. The scorer can generate a fresh CSV after updates.
 

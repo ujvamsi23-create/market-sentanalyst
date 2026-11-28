@@ -1,6 +1,6 @@
-# Market Sentanalyst
+# Parallax
 
-Indian Market Desk is a local research application for Indian equities and mutual funds. Open **Scorer** to choose between the growth score, trend analysis and stock rankings. The app shows the data and rules behind each result. The [rulebook](market-desk/rulebook.md) explains how the local reconstruction differs from the proprietary [reference scorer](https://nesliferesearch.com/education/).
+Parallax is a local research application for Indian equities and mutual funds. Open **Signal lab** for Growth Vector, Trend Orbit and the universe screen. The app shows the data and rules behind each result. The [rulebook](market-desk/rulebook.md) explains how the local reconstruction differs from the proprietary [reference scorer](https://nesliferesearch.com/education/).
 
 ## Run on your computer
 
@@ -22,18 +22,18 @@ If Docker is unavailable, install MongoDB Community Server locally and run `node
 
 | Section | What you can do |
 | --- | --- |
-| Stocks | Enter an NSE ticker or choose a shortcut. Inspect the quote, select a chart period and move the date slider to see a closing price. |
-| Scorer | Choose Growth for a five-year score, Trend for a sustainability verdict, or Rankings for the loaded companies and reasons. |
-| Funds | Search by scheme name or AMFI code. View published daily NAVs and the chart for the selected scheme. |
-| Swing | Review the price history, simple moving averages and RSI. Enter your capital, entry and stop to calculate a position size. |
-| Options | Enter premiums, strikes and lot size. Explore the expiry payoff graph, break-even prices and scenario table. |
-| Notebook and Account | Save research, choose a home section, inspect sign-ins or revoke sessions. |
+| Equity tape | Enter an NSE ticker or choose a shortcut. Inspect the quote, select a chart period and move the date slider to see a closing price. |
+| Signal lab | Inspect the Growth Vector score grid, compare Trend Orbit regressions, or rank companies in the universe screen. |
+| Fund explorer | Search by scheme name or AMFI code. View published daily NAVs and the chart for the selected scheme. |
+| Swing desk | Review the price history, simple moving averages and RSI. Enter your capital, entry and stop to calculate a position size. |
+| Payoff studio | Enter premiums, strikes and lot size. Explore the expiry payoff graph, break-even prices and scenario table. |
+| Field notes and System console | Save research, choose a home section, inspect sign-ins or revoke sessions. |
 
 Price and NAV charts use dated provider observations. Each instrument identifies the source and whether it came from an online response, cache or saved snapshot. Equity data can be delayed. NAVs are published daily. The options graph uses the positions and premiums you enter.
 
 ## Updates on every device
 
-Use **Start-Desk.cmd** or `node tools/release.cjs` for each launch. The launcher checks the clone's `origin/main`, prepares a release on that computer and runs it on the next start. Open **Account** to see the running version and commit. An already-open session continues until you close it.
+Use **Start-Desk.cmd** or `node tools/release.cjs` for each launch. The launcher checks the clone's `origin/main`, prepares a release on that computer and runs it on the next start. Open **System console** to see the running version and commit. An already-open session continues until you close it.
 
 1. **Protect local work and history.** The launcher checks the Git ancestry and tracked edits, and keeps the current release when the fetch fails, the remote rewinds or the source checkout has edits.
 2. **Test before activation.** A candidate runs in a separate Git worktree. The release check verifies dependency installation and runs the scorer and service tests with temporary accounts and databases. A failed check preserves the last tested release.

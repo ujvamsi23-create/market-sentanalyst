@@ -1,8 +1,8 @@
-# Stock Research
+# Parallax Signal Lab
 
 Double-click `Start-Stock-Research.cmd`. It checks the two Python dependencies and opens the connected dashboard at `http://127.0.0.1:8771/`. Python 3.10+ is required. Closing the server terminal stops the connection. You can also open `stock-scorer.html` directly for offline calculations and JSON imports.
 
-In **Data connection**, click **Check sources**, then **Refresh NSE stock list**, then **Refresh selected companies** or **Scan entire loaded NSE list**. Start with TCS, INFY, HCLTECH, WIPRO and TECHM to check mappings and source availability. Each successful record is saved immediately. Public provider failures stop a scan after three consecutive failures; no failed request is converted into a current quote.
+In **Feeds**, click **Check sources**, then **Refresh NSE stock list**, then **Refresh selected companies** or **Scan entire loaded NSE list**. Start with TCS, INFY, HCLTECH, WIPRO and TECHM to check mappings and source availability. Each successful record is saved immediately. Public provider failures stop a scan after three consecutive failures; no failed request is converted into a current quote.
 
 The application uses these free sources without API keys:
 

@@ -19,7 +19,7 @@
       "price": null,
       "pe": null,
       "peerPe": null,
-      "observedSport": 61,
+      "referenceGrowthScore": 61,
       "observedTrend": "Valid (Moderate, 10 years)",
       "financials": [
         {
