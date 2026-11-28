@@ -43,17 +43,28 @@ async function main(){
   }
   cfg.identityFormat=2;require('./vault.cjs').write(settingsPath,cfg);
  }
+ let stopMongo=async()=>{};
  if(mode==='mongo'){
   require.resolve('mongodb');
+  const native=process.argv.includes('--native-mongo')||cfg.mongoBackend==='native';
+  if(native&&cfg.mongoBackend==='docker')throw Error('This installation already uses its Docker database. Use its MongoDB launcher.');
+  if(native){
+   const executable=process.env.DESK_MONGOD||cfg.mongodPath||'mongod';
+   stopMongo=await require('./native-mongo.cjs').startNative(privateDir,cfg,executable);
+   cfg.mongodPath=executable;
+  }else{
   const docker=spawnSync('docker',['compose','up','-d','--wait','--wait-timeout','90'],{cwd:__dirname,env:{...process.env,DESK_MONGO_PORT:String(cfg.mongoPort),DB_ROOT:cfg.root,IDENTITY_PASS:cfg.identity,NOTEBOOK_PASS:cfg.notebook},stdio:'inherit',windowsHide:true,timeout:150000});
   if(docker.status!==0)throw Error('MongoDB did not start. Check Docker Desktop or use the offline launcher.');
+  }
   await require('./migrate.cjs').migrate(privateDir,cfg);
+  cfg.mongoBackend=native?'native':'docker';require('./vault.cjs').write(settingsPath,cfg);
  }
  const base=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','SYSTEMROOT','WINDIR','COMSPEC','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','PROGRAMFILES','PATHEXT','DESK_PYTHON'].includes(k.toUpperCase())));
  Object.assign(base,{DESK_PRIVATE:privateDir,DESK_DB:mode,DESK_MONGO_PORT:String(cfg.mongoPort),PYTHONIOENCODING:'utf-8',PYTHONDONTWRITEBYTECODE:'1',NODE_NO_WARNINGS:'1'});
  const services={};
  const close=()=>Object.values(services).forEach(s=>s.close());
- process.on('exit',close);process.on('SIGINT',()=>process.exit(0));process.on('SIGTERM',()=>process.exit(0));
+ let stopping=false;const stop=async()=>{if(stopping)return;stopping=true;close();try{await stopMongo();}finally{process.exit(0);}};
+ process.on('exit',close);process.on('SIGINT',stop);process.on('SIGTERM',stop);
  for(const name of ['identity','notebook','feeds','scorer'])services[name]=worker(name,{...base,...(['identity','notebook'].includes(name)?{DESK_DB_PASSWORD:cfg[name]}:{}),...(name==='identity'?{DESK_AUTH_KEY:authKey}:{}),...(name==='notebook'?{DESK_NOTE_KEY:cfg.noteKey}:{})});
  const deadline=Date.now()+30000;
  while(Object.values(services).some(s=>!s.ready())&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));

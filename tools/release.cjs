@@ -1,0 +1,111 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const {spawnSync} = require('node:child_process');
+const {DatabaseSync} = require('node:sqlite');
+const root = path.resolve(__dirname, '..');
+
+function command(file, args, cwd, options = {}) {
+  const result = spawnSync(file, args, {cwd, encoding:'utf8', windowsHide:true, timeout:120000, ...options});
+  if (result.error || result.status !== 0) {
+    const detail = (result.stderr || '').trim().split('\n').slice(-2).join(' ');
+    throw Error(path.basename(file)+' failed. '+(detail || result.error?.message || 'See the preceding output.'));
+  }
+  return (result.stdout || '').trim();
+}
+const git = (repo, args) => command('git', args, repo, {timeout:25000, env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}});
+function sameDependencies(a,b){
+  return ['package.json','package-lock.json'].every(file=>{
+    const read=dir=>fs.existsSync(path.join(dir,file))?fs.readFileSync(path.join(dir,file),'utf8').replace(/\r\n/g,'\n'):null;
+    return read(a)===read(b);
+  });
+}
+function pythonFor(release){
+  return path.join(release,'market-desk','.venv',process.platform==='win32'?'Scripts':'bin',process.platform==='win32'?'python.exe':'python');
+}
+function prepare(release, source, mode, previous){
+  const desk=path.join(release,'market-desk');
+  const donor=[previous,source].filter(Boolean).map(p=>path.join(p,'market-desk')).find(dir=>
+    sameDependencies(desk,dir) && ['express',...(mode==='mongo'?['mongodb']:[])].every(pkg=>fs.existsSync(path.join(dir,'node_modules',pkg,'package.json'))));
+  if(donor){
+    fs.cpSync(path.join(donor,'node_modules'),path.join(desk,'node_modules'),{recursive:true});
+  }else{
+    const action=fs.existsSync(path.join(desk,'package-lock.json'))?'ci':'install';
+    const args=[action,'--ignore-scripts','--no-fund','--no-audit','--fetch-retries=1','--fetch-timeout=20000'];
+    if(process.platform==='win32')command(process.env.ComSpec||'cmd.exe',['/d','/c','npm.cmd',...args],desk,{stdio:'inherit',timeout:180000});
+    else command('npm',args,desk,{stdio:'inherit',timeout:180000});
+  }
+  command(process.env.DESK_PYTHON||process.env.PYTHON||(process.platform==='win32'?'python':'python3'),
+    ['-m','venv','--system-site-packages',path.join(desk,'.venv')],desk,{stdio:'inherit'});
+  const python=pythonFor(release);
+  command(python,['-m','pip','install','--disable-pip-version-check','--retries','0','--timeout','15','-r',path.join(release,'stock-research','requirements.txt')],desk,{stdio:'inherit'});
+  const env={...process.env,DESK_PYTHON:python,PYTHONDONTWRITEBYTECODE:'1'};
+  command(process.execPath,['--test',path.join(desk,'test','desk.test.cjs')],release,{stdio:'inherit',env});
+  command(python,['-m','unittest','-q','test_server'],path.join(release,'stock-research'),{stdio:'inherit',env});
+  command(process.execPath,['test_ui.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
+  command(process.execPath,['tests.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
+}
+function select({repo,cache,mode,rollback=false,verify=prepare,log=console.log}){
+  fs.mkdirSync(cache,{recursive:true});
+  const db=new DatabaseSync(path.join(cache,'versions.sqlite'));
+  try{
+    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS versions(mode TEXT PRIMARY KEY, state TEXT NOT NULL); BEGIN IMMEDIATE');
+    const old=db.prepare('SELECT state FROM versions WHERE mode=?').get(mode);
+    const s=old?JSON.parse(old.state):{};
+    const save=()=>db.prepare('INSERT OR REPLACE INTO versions VALUES(?,?)').run(mode,JSON.stringify(s));
+    const usable=x=>!!(x&&fs.existsSync(path.join(x.dir,'market-desk','start.cjs')));
+    if(rollback){
+      if(!usable(s.previous))throw Error('This device has no previous tested version.');
+      s.blocked=s.active.sha;s.active=s.previous;s.previous=null;save();db.exec('COMMIT');return s.active;
+    }
+    const head=git(repo,['rev-parse','--verify','HEAD^{commit}']);
+    let target=head;
+    try{
+      if(git(repo,['status','--porcelain','--untracked-files=no']))throw Error('The source checkout has local edits.');
+      git(repo,['fetch','--quiet','--no-tags','origin','refs/heads/main:refs/desk/available']);
+      target=git(repo,['rev-parse','refs/desk/available^{commit}']);
+      git(repo,['merge-base','--is-ancestor',head,target]);
+      if(s.active)git(repo,['merge-base','--is-ancestor',s.active.sha,target]);
+    }catch(e){log('Using the last local version. '+e.message);target=usable(s.active)?s.active.sha:head;}
+    if(usable(s.active)&&(s.active.sha===target||s.blocked===target)){db.exec('COMMIT');return s.active;}
+    function stage(sha){
+      const dir=path.join(cache,mode+'-'+sha.slice(0,10)+'-'+crypto.randomBytes(3).toString('hex'));
+      git(repo,['worktree','add','--quiet','--detach',dir,sha]);
+      try{verify(dir,repo,mode,s.active?.dir);return {sha,dir};}
+      catch(e){try{git(repo,['worktree','remove','--force',dir]);}catch{}throw e;}
+    }
+    let candidate;
+    try{candidate=stage(target);}
+    catch(e){
+      log('Release checks failed. '+e.message);
+      if(usable(s.active)){db.exec('COMMIT');return s.active;}
+      if(target===head)throw e;
+      candidate=stage(head);
+    }
+    s.previous=usable(s.active)?s.active:null;s.active=candidate;s.blocked=null;save();db.exec('COMMIT');
+    return candidate;
+  }finally{db.close();}
+}
+function privateDirectory(){
+  if(process.env.DESK_PRIVATE)return path.resolve(process.env.DESK_PRIVATE);
+  if(process.platform==='win32'&&fs.existsSync('C:/workspace/IndianMarketDesk-private/settings.json'))return 'C:/workspace/IndianMarketDesk-private';
+  return path.join(process.env.LOCALAPPDATA||os.homedir(),'IndianMarketDesk');
+}
+function main(){
+  const args=process.argv.slice(2);
+  const mode=args.includes('--mongo')||args.includes('--native-mongo')?'mongo':'sqlite';
+  const local=privateDirectory();
+  const cache=path.join(local,'releases',crypto.createHash('sha256').update(fs.realpathSync(root)).digest('hex').slice(0,12));
+  const release=select({repo:root,cache,mode,rollback:args.includes('--rollback')});
+  console.log('Selected '+release.sha.slice(0,12)+' ('+mode+').');
+  if(args.includes('--check'))return;
+  const file=path.join(release.dir,'market-desk','start.cjs');
+  const result=spawnSync(process.execPath,[file,...(mode==='sqlite'?['--offline']:args.includes('--native-mongo')?['--native-mongo']:[]),'--open'],{
+    stdio:'inherit',env:{...process.env,DESK_PRIVATE:local,DESK_PYTHON:pythonFor(release.dir),DESK_REVISION:release.sha}});
+  if(result.error)throw result.error;
+  process.exitCode=result.status??1;
+}
+module.exports={select,prepare};
+if(require.main===module){try{main();}catch(e){console.error(e.message);process.exitCode=1;}}

@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if exist "..\.git" if exist "..\tools\release.cjs" goto :versioned
 where node >nul 2>nul
 if errorlevel 1 goto :prereq
 where python >nul 2>nul
@@ -27,3 +28,9 @@ exit /b 1
 echo Dependency installation did not finish. Check access to npm and PyPI before retrying Install.cmd.
 pause
 exit /b 1
+
+exit /b %errorlevel%
+:versioned
+node "..\tools\release.cjs" --mongo
+if errorlevel 1 pause
+exit /b %errorlevel%

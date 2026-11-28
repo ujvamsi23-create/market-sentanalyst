@@ -1,7 +1,9 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const saved=require('./snapshots.json');
-Object.assign(saved.stock,require('./equity-observations.json').stock);
+for(const [symbol,row] of Object.entries(require('./equity-observations.json').stock)){
+ if(!saved.stock[symbol]||row.asOf>saved.stock[symbol].asOf)saved.stock[symbol]=row;
+}
 const active=new Map();
 const fault=(status,message)=>Object.assign(Error(message),{status});
 const iso=(time)=>new Date(time).toISOString().slice(0,10);

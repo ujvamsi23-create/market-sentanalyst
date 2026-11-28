@@ -30,7 +30,9 @@
   }
   if(slope){const root=knots.at(-1)-levels.at(-1)/slope;if(root>knots.at(-1))roots.push(root);}
   const best=slope>0?Infinity:Math.max(...levels),worst=slope<0?-Infinity:Math.min(...levels);
-  return {levels:[...new Set([0.8,0.9,0.95,1,1.05,1.1,1.2].map(x=>Math.round(spot*x*100)/100))].map(s=>({spot:s,pnl:payoff(s)})),roots:[...new Set(roots)].sort((a,b)=>a-b),flatZero:levels.some((v,i)=>Math.abs(v)<1e-8&&(i===levels.length-1?slope===0:Math.abs(levels[i+1])<1e-8)),best,worst};
+  const lower=spot*.8,upper=spot*1.2;
+  const chart=[...new Set([lower,upper,...knots.filter(v=>v>lower&&v<upper),...roots.filter(v=>v>lower&&v<upper)])].sort((a,b)=>a-b).map(s=>({spot:s,pnl:payoff(s)}));
+  return {chart,levels:[...new Set([0.8,0.9,0.95,1,1.05,1.1,1.2].map(x=>Math.round(spot*x*100)/100))].map(s=>({spot:s,pnl:payoff(s)})),roots:[...new Set(roots)].sort((a,b)=>a-b),flatZero:levels.some((v,i)=>Math.abs(v)<1e-8&&(i===levels.length-1?slope===0:Math.abs(levels[i+1])<1e-8)),best,worst};
  }
  const api={metrics,position,expiry};if(typeof module!=='undefined'&&module.exports)module.exports=api;else scope.DeskMath=api;
 })(globalThis);

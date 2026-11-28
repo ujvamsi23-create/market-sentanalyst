@@ -15,7 +15,7 @@ function gateway(services,mode){
  app.use(express.json({limit:'120kb'}));
  app.get('/',(req,res)=>res.sendFile(path.join(assets,'index.html')));
  app.use('/assets',express.static(assets,{index:false}));
- app.get('/health',api(async(req,res)=>{const checks=await Promise.all(Object.entries(services).map(async([name,s])=>{try{return [name,(await s.call('health')).ok===true];}catch{return [name,false];}}));res.status(checks.every(x=>x[1])?200:503).json({database:mode,services:Object.fromEntries(checks)});}));
+ app.get('/health',api(async(req,res)=>{const checks=await Promise.all(Object.entries(services).map(async([name,s])=>{try{return [name,(await s.call('health')).ok===true];}catch{return [name,false];}}));res.status(checks.every(x=>x[1])?200:503).json({database:mode,version:require('./package.json').version,revision:process.env.DESK_REVISION||null,services:Object.fromEntries(checks)});}));
  for(const action of ['register','login'])app.post('/api/'+action,api(async(req,res)=>{
   const result=await services.identity.call(action,req.body);const {token:t,generation,...account}=result;
   res.cookie('desk_sid',t,{httpOnly:true,sameSite:'strict',path:'/',...(req.body.remember===true?{maxAge:account.expires-Date.now()}:{})});res.json(account);

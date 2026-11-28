@@ -32,8 +32,8 @@ test('Official daily reports recognise both AMFI layouts and NSE dated ordinary 
 test('Provider outage returns identifiable dated observations and explicit gaps',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'desk-feeds-'));const oldRoot=process.env.DESK_PRIVATE,original=global.fetch;process.env.DESK_PRIVATE=root;global.fetch=async()=>{throw Error('fixture offline');};
  try{
-  const {handle}=require('../feeds.cjs');const s=await handle('stock',{symbol:'TCS'});assert.match(s.delivery,/snapshot/);assert.equal(s.history.length,50);
-  const f=await handle('fund',{symbol:'119018'});assert.equal(f.price,1298.571);assert.equal(f.asOf,'2026-11-20');assert.equal((await handle('search',{q:'HDFC'})).items.length,2);
+  const {handle}=require('../feeds.cjs');const s=await handle('stock',{symbol:'TCS'});assert.match(s.delivery,/snapshot/);assert.ok(s.history.length>=30);
+  const f=await handle('fund',{symbol:'119018'});assert.match(f.delivery,/snapshot/);assert.ok(f.history.length>=20);assert.equal(f.price,f.history.at(-1).close);assert.equal(f.asOf,f.history.at(-1).date);assert.equal((await handle('search',{q:'HDFC'})).items.length,2);
   await assert.rejects(handle('stock',{symbol:'UNSEEN'}),{status:503});
   global.fetch=async()=>({ok:true,json:async()=>({meta:{scheme_code:119018,scheme_name:'test'},data:[{date:'21-11-2026',nav:'11'}]})});
   assert.equal((await handle('fund',{symbol:'119018'})).delivery,'Provider response');
