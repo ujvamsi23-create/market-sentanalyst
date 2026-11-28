@@ -1,5 +1,7 @@
 @echo off
 setlocal
+set "POWERSHELL_TELEMETRY_OPTOUT=1"
+set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
 cd /d "%~dp0"
 if exist "..\.git" if exist "..\tools\release.cjs" goto :versioned
 where node >nul 2>nul

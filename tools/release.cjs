@@ -1,4 +1,6 @@
 'use strict';
+process.env.POWERSHELL_TELEMETRY_OPTOUT='1';
+process.env.DOTNET_CLI_TELEMETRY_OPTOUT='1';
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -64,7 +66,7 @@ function select({repo,cache,mode,rollback=false,verify=prepare,log=console.log})
     let target=head;
     try{
       if(git(repo,['status','--porcelain','--untracked-files=no']))throw Error('The source checkout has local edits.');
-      git(repo,['fetch','--quiet','--no-tags','origin','refs/heads/main:refs/desk/available']);
+      git(repo,['-c','credential.helper=','fetch','--quiet','--no-tags','origin','refs/heads/main:refs/desk/available']);
       target=git(repo,['rev-parse','refs/desk/available^{commit}']);
       git(repo,['merge-base','--is-ancestor',head,target]);
       if(s.active)git(repo,['merge-base','--is-ancestor',s.active.sha,target]);
@@ -102,7 +104,7 @@ function main(){
   console.log('Selected '+release.sha.slice(0,12)+' ('+mode+').');
   if(args.includes('--check'))return;
   const file=path.join(release.dir,'market-desk','start.cjs');
-  const result=spawnSync(process.execPath,[file,...(mode==='sqlite'?['--offline']:args.includes('--native-mongo')?['--native-mongo']:[]),'--open'],{
+  const result=spawnSync(process.execPath,[file,...(mode==='sqlite'?['--offline']:args.includes('--native-mongo')?['--native-mongo']:[])],{
     stdio:'inherit',env:{...process.env,DESK_PRIVATE:local,DESK_PYTHON:pythonFor(release.dir),DESK_REVISION:release.sha}});
   if(result.error)throw result.error;
   process.exitCode=result.status??1;

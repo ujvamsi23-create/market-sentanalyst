@@ -1,13 +1,10 @@
 'use strict';
+process.env.POWERSHELL_TELEMETRY_OPTOUT='1';
+process.env.DOTNET_CLI_TELEMETRY_OPTOUT='1';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {gateway}=require('./gateway.cjs'),{worker}=require('./workers.cjs');
 const privateDir=process.env.DESK_PRIVATE||path.join(process.env.LOCALAPPDATA||os.homedir(),'IndianMarketDesk');
 const settingsPath=path.join(privateDir,'settings.json');
-function openBrowser(port){
- if(process.platform!=='win32'||!process.argv.includes('--open')||!Number.isInteger(port)||port<1||port>65535)return;
- const browser=require('node:child_process').spawn('explorer.exe',['http://127.0.0.1:'+port+'/'],{stdio:'ignore',windowsHide:true,detached:true});
- browser.on('error',()=>console.log('Open the printed address in your browser.'));browser.unref();
-}
 async function freePort(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const port=s.address().port;s.close(()=>resolve(port));});});}
 async function settings(){
  fs.mkdirSync(privateDir,{recursive:true,mode:0o700});
@@ -23,7 +20,7 @@ async function main(){
  const runFile=path.join(privateDir,'running.json'),lock=path.join(privateDir,'desk.lock');
  for(let attempt=0;attempt<2;attempt++){
   try{fs.writeFileSync(lock,String(process.pid),{flag:'wx'});break;}
-  catch(err){if(err.code!=='EEXIST')throw err;const pid=Number(fs.readFileSync(lock,'utf8'));if(!(pid>0))throw Error('Invalid existing desk lock.');let alive=true;try{process.kill(pid,0);}catch(x){if(x.code==='ESRCH')alive=false;}if(alive){let info={};try{info=JSON.parse(fs.readFileSync(runFile));}catch{}console.log('Desk already running or starting, PID '+pid+' '+(info.url||''));if(info.pid===pid)openBrowser(info.port);return;}fs.unlinkSync(lock);if(attempt===1)throw Error('Desk lock changed. Retry launch.');}
+  catch(err){if(err.code!=='EEXIST')throw err;const pid=Number(fs.readFileSync(lock,'utf8'));if(!(pid>0))throw Error('Invalid existing desk lock.');let alive=true;try{process.kill(pid,0);}catch(x){if(x.code==='ESRCH')alive=false;}if(alive){let info={};try{info=JSON.parse(fs.readFileSync(runFile));}catch{}console.log('Desk already running or starting, PID '+pid+' '+(info.url||''));return;}fs.unlinkSync(lock);if(attempt===1)throw Error('Desk lock changed. Retry launch.');}
  }
  process.on('exit',()=>{try{if(fs.readFileSync(lock,'utf8')===String(process.pid))fs.unlinkSync(lock);}catch{}});
  const accountKey=crypto.hkdfSync('sha256',Buffer.from(cfg.identity,'hex'),Buffer.alloc(0),Buffer.from('desk-account-records'),32);
@@ -59,7 +56,7 @@ async function main(){
   await require('./migrate.cjs').migrate(privateDir,cfg);
   cfg.mongoBackend=native?'native':'docker';require('./vault.cjs').write(settingsPath,cfg);
  }
- const base=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','SYSTEMROOT','WINDIR','COMSPEC','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','PROGRAMFILES','PATHEXT','DESK_PYTHON'].includes(k.toUpperCase())));
+ const base=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','SYSTEMROOT','WINDIR','COMSPEC','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','PROGRAMFILES','PATHEXT','DESK_PYTHON','POWERSHELL_TELEMETRY_OPTOUT','DOTNET_CLI_TELEMETRY_OPTOUT'].includes(k.toUpperCase())));
  Object.assign(base,{DESK_PRIVATE:privateDir,DESK_DB:mode,DESK_MONGO_PORT:String(cfg.mongoPort),PYTHONIOENCODING:'utf-8',PYTHONDONTWRITEBYTECODE:'1',NODE_NO_WARNINGS:'1'});
  const services={};
  const close=()=>Object.values(services).forEach(s=>s.close());
@@ -75,7 +72,6 @@ async function main(){
  const port=server.address().port,url='http://127.0.0.1:'+port+'/';
  fs.writeFileSync(runFile,JSON.stringify({url,port,pid:process.pid,database:mode,started:new Date().toISOString(),checks},null,2),{mode:0o600});
  console.log('Indian Market Desk is listening at '+url+'\nDatabase: '+mode+'\nServices: '+Object.keys(checks).join(', ')+'\nPrivate data: '+privateDir);
- openBrowser(port);
 }
 if(require.main===module)main().catch(e=>{console.error(e.message);process.exit(1);});
 module.exports={settings};

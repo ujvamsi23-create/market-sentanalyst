@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('node:fs'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
 function dpapi(input,mode){
- const cmd="Add-Type -AssemblyName System.Security; $raw=[Convert]::FromBase64String([Console]::In.ReadToEnd()); $result=[System.Security.Cryptography.ProtectedData]::"+mode+"($raw,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser); [Console]::Out.Write([Convert]::ToBase64String($result))";
- const answer=spawnSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',cmd],{input:input.toString('base64'),encoding:'utf8',timeout:15000,windowsHide:true});
+ const helper=require('node:path').join(__dirname,'windows-vault.py');
+ const answer=spawnSync(process.env.DESK_PYTHON||'python',['-I','-S',helper,mode],{input:input.toString('base64'),encoding:'utf8',timeout:15000,windowsHide:true});
  if(answer.status!==0||!answer.stdout)throw Error('Windows account key protection unavailable. Sign in with the Windows profile that owns this desk.');
  return Buffer.from(answer.stdout.trim(),'base64');
 }
