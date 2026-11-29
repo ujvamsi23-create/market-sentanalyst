@@ -79,7 +79,7 @@ async function notebook(){
      if(book.entries.length>=1000)fail(400,'This account has 1,000 entries. Export or remove older entries.');
      book.entries.unshift({id:crypto.randomUUID(),kind:v.kind,symbol:v.symbol,note:v.note,when:Date.now()});
    }else if(action==='remove'){book.entries=book.entries.filter(e=>e.id!==v.id);}
-   else if(action==='preference'){if(!['Stocks','Funds','Swing','Options','Notebook','Scorer','Account'].includes(v.home))fail(400,'Unknown section.');book.home=v.home;}
+   else if(action==='preference'){if(!['Morning','Stocks','Funds','Swing','Options','Notebook','Scorer','Account'].includes(v.home))fail(400,'Unknown section.');book.home=v.home;}
    else fail(404,'Unknown notebook action.');
    book.revision++;await store.put(user,cipher.encrypt(user,book));return book;
  };

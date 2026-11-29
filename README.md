@@ -31,6 +31,14 @@ If Docker is unavailable, install MongoDB Community Server locally and run `node
 
 Price and NAV charts use dated provider observations. Each instrument identifies the source and whether it came from an online response, cache or saved snapshot. Equity data can be delayed. NAVs are published daily. The options graph uses the positions and premiums you enter.
 
+## Morning wire and personal Gemini research
+
+Open **Morning wire** in the left navigation for Nifty 50 and Bank Nifty histories, dated news and the large-cap swing screen. **Connect Gemini** opens a private key dialog. Each person uses their own [Google AI Studio project](https://aistudio.google.com/apikey). Connecting with daily collection enabled authorizes two Google Search research stages per day. Instrument research is requested separately. Google applies its own service terms and quotas.
+
+The loopback server holds the Gemini key and briefing in memory for the current login. Logout, session expiry, disconnect and server restart clear the connection. Sign out all sessions clears that account's connections. The server must be awake and the session valid at 08:00 and 08:30 Asia/Kolkata. A later start catches up using the scheduled information cutoff and labels the actual generation time. The app requires source citations for Gemini output. **Use my Gemini account in another tab** provides a copyable research question for a separate Google login.
+
+Stock profiles show dated financial statements and quality checks. The swing screen applies the AMFI large-cap classification and ranks up to ten qualifying nonfinancial companies using fundamental and price-history gates. Exchange holidays or incomplete data can reduce coverage. The fund explorer shows dated NAV performance and risk, with disclosed holdings and fees where available. **Payoff studio** includes monthly share-covered calls and cash-secured puts. Open **More tools → Scenario calculator** to compare investments and amortizing loans.
+
 ## Updates on every device
 
 Use **Start-Desk.cmd** or `node tools/release.cjs` for each launch. The launcher checks the clone's `origin/main`, prepares a release on that computer and runs it on the next start. Open **System console** to see the running version and commit. An already-open session continues until you close it.

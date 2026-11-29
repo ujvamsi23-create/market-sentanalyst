@@ -44,7 +44,8 @@ function prepare(release, source, mode, previous){
   const python=pythonFor(release);
   command(python,['-m','pip','install','--disable-pip-version-check','--retries','0','--timeout','15','-r',path.join(release,'stock-research','requirements.txt')],desk,{stdio:'inherit'});
   const env={...process.env,DESK_PYTHON:python,PYTHONDONTWRITEBYTECODE:'1'};
-  command(process.execPath,['--test',path.join(desk,'test','desk.test.cjs')],release,{stdio:'inherit',env});
+  const suite=fs.readdirSync(path.join(desk,'test')).filter(name=>name.endsWith('.test.cjs')).sort();
+  command(process.execPath,['--test',...suite.map(name=>path.join(desk,'test',name))],release,{stdio:'inherit',env});
   command(python,['-m','unittest','-q','test_server'],path.join(release,'stock-research'),{stdio:'inherit',env});
   command(process.execPath,['test_ui.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
   command(process.execPath,['tests.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});

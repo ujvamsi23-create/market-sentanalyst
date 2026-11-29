@@ -1,8 +1,10 @@
 'use strict';
 const h=React.createElement,{useState:state,useEffect:effect,useRef:ref}=React;
-const tabs=['Stocks','Scorer','Funds','Swing','Options','Notebook','Account'];
+const tabs=['Morning','Stocks','Scorer','Funds','Swing','Options','Notebook','Account'];
 
 const sections = {
+  Morning:['Morning wire','Market intelligence','The overnight news, benchmark moves and swing setups to review before the opening bell.'],
+  Calculator:['Scenario calculator','Portfolio tools','Compare compounding and borrowing across two editable scenarios.'],
   Stocks: ['Equity tape', 'NSE equities', 'Explore a ticker, its daily closes and the source behind each quote.'],
   Scorer: ['Signal lab', 'Fundamental research', 'Measure financial growth, test long-term trends and screen the equity universe.'],
   Funds: ['Fund explorer', 'Mutual funds', 'Find a scheme by name or AMFI code and explore its published NAV history.'],
@@ -12,6 +14,7 @@ const sections = {
   Account: ['System console', 'Account', 'Review your sign-ins, desk preferences, services and running release.']
 };
 const iconPaths = {
+  Morning:'M3 16h18M6 14a6 6 0 0 1 12 0M12 2v3M3 6l2 2m16-2-2 2M4 20h16',
   Stocks:'M3 18h18M5 15l5-6 4 3 6-8', Scorer:'M3 17l4-1 3-12 4 16 3-10 4-2',
   Funds:'M4 8l8-5 8 5v2H4zM6 12v6m6-6v6m6-6v6M3 21h18',
   Swing:'M5 4v15m7-17v15m7-11v15M3 8h4v6H3zM10 5h4v6h-4zM17 12h4v5h-4z',
@@ -34,7 +37,7 @@ function Header({user}){
 function Rail({tab,onTab}){
   return h('aside',{className:'rail'},h('div',{className:'rail-label'},'Workspace'),
     h('nav',{className:'work-nav','aria-label':'Research sections'},tabs.map(t=>h('button',{type:'button',className:'navitem',key:t,'aria-current':tab===t?'page':undefined,onClick:()=>onTab(t)},h(Icon,{name:t}),sections[t][0]))),
-    h('div',{className:'rail-id'},'INR / Asia Kolkata'));
+    h(Research.RailBrief,{onOpen:()=>onTab('Morning')}),h('details',{className:'rail-more'},h('summary',null,'More tools'),button('Scenario calculator',()=>onTab('Calculator'),'pill')),h('div',{className:'rail-id'},'INR / Asia Kolkata'));
 }
 const fmt=x=>x==null?'—':Number.isFinite(x)?new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(x):'Unbounded';
 const navFmt=x=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:5}).format(x);
@@ -58,20 +61,20 @@ function Login({onUser}){
  return h('section',{className:'login'},h('span',{className:'login-lock'},h(Icon,{name:'lock'}),'Local account'),h('h1',null,register?'Create account':'Enter the terminal'),h('p',{className:'muted'},'Your account, watchlist and journal stay on this computer.'),h('form',{onSubmit:send},input('Username',username,U,{autoComplete:'username',required:true,pattern:'[A-Za-z0-9_.\\-]{3,40}',title:'3–40 letters, numbers, periods, hyphens or underscores'}),input('Password',password,P,{type:'password',required:true,minLength:register?12:1,maxLength:256,autoComplete:register?'new-password':'current-password'}),register?h('small',null,'Use at least 12 characters.'):null,h('label',{className:'check'},h('input',{type:'checkbox',checked:remember,onChange:e=>M(e.target.checked)}),'Remember this session for 30 days'),msg(err),submit(register?'Create account':'Sign in',busy)),button(register?'Use an existing account':'Create a local account',()=>{R(!register);E('');P('');},'tab'));
 }
 function useLoad(kind,initial){
- const [query,Q]=state(initial),[data,D]=state(null),[busy,B]=state(false),[error,E]=state(''),request=ref(0);
+ const [query,Q]=state(initial),[requested,setRequested]=state(initial),[data,D]=state(null),[busy,B]=state(false),[error,E]=state(''),request=ref(0);
  async function load(value=query){
-  const id=++request.current;Q(value);B(true);E('');D(null);
+  const id=++request.current;setRequested(value.trim().toUpperCase());Q(value);B(true);E('');D(null);
   try{const result=await api('/api/'+kind+'?symbol='+encodeURIComponent(value.trim()));if(id===request.current)D(result);}catch(x){if(id===request.current)E(x.message);}finally{if(id===request.current)B(false);}
  }
- effect(()=>{load(initial);return ()=>{request.current++;};},[initial,kind]);return {query,Q,data,busy,error,load};
+ effect(()=>{load(initial);return ()=>{request.current++;};},[initial,kind]);return {query,requested,Q,data,busy,error,load};
 }
 function Sizes(){
  const [c,C]=state('100000'),[r,R]=state('1'),[e,E]=state('1000'),[s,S]=state('970');
  const plan=DeskMath.position(+c,+r,+e,+s);
  return card('Position size',h('p',{className:'muted'},'Long cash equity, whole shares. Gaps and trading costs can increase the realised loss.'),h('div',{className:'gridform'},input('Capital (₹)',c,C,{type:'number'}),input('Risk per trade (%)',r,R,{type:'number',step:'any'}),input('Planned entry (₹)',e,E,{type:'number',step:'any'}),input('Stop price (₹)',s,S,{type:'number',step:'any'})),plan?h('div',{className:'stats'},stat('Shares',fmt(plan.qty)),stat('Risk at stop','₹'+fmt(plan.risk)),stat('Capital used','₹'+fmt(plan.cost))):msg('Enter positive amounts, a risk of up to 100% and a stop below entry.'));
 }
-function Market({fund=false,swing=false,watch}){
- const info=useLoad(fund?'fund':'stock',fund?'119018':'TCS'),{data}=info;
+function Market({fund=false,swing=false,watch,initialSymbol='TCS'}){
+ const info=useLoad(fund?'fund':'stock',fund?'119018':initialSymbol),{data}=info;
  const [term,T]=state(''),[results,S]=state(null),[busy,B]=state(false),[warning,W]=state(''),[note,N]=state(''),[auto,A]=state(false);
  effect(()=>{
   if(!auto||!data||info.query.trim().toUpperCase()!==data.symbol)return;
@@ -82,11 +85,11 @@ function Market({fund=false,swing=false,watch}){
  async function search(e){e.preventDefault();const id=++searchID.current;B(true);W('');S(null);try{const x=await api('/api/search?q='+encodeURIComponent(term));if(id===searchID.current)S(x);}catch(x){if(id===searchID.current)W(x.message);}finally{if(id===searchID.current)B(false);}}
  const shortcuts=fund?['119018','118955']:['TCS','INFY','HCLTECH','TECHM','WIPRO'];
  const stats=data?DeskMath.metrics(data.history):null;
- return h(React.Fragment,null,fund?card('Find a scheme',h('form',{className:'row',onSubmit:search},input('Scheme name',term,T,{placeholder:'e.g. HDFC Flexi Cap',minLength:2,required:true}),submit('Search',busy)),msg(warning),results?h('div',null,h('small',null,results.delivery),results.items.length?results.items.map(x=>h('div',{key:x.code,className:'entry'},button(x.name+' · '+x.code,()=>{info.load(x.code);N('');},'pill'))):h('p',null,'No matching schemes in this result.')):null):null,
+ return h(React.Fragment,null,!fund&&h(Research.Indices),fund?card('Find a scheme',h('form',{className:'row',onSubmit:search},input('Scheme name',term,T,{placeholder:'e.g. HDFC Flexi Cap',minLength:2,required:true}),submit('Search',busy)),msg(warning),results?h('div',null,h('small',null,results.delivery),results.items.length?results.items.map(x=>h('div',{key:x.code,className:'entry'},button(x.name+' · '+x.code,()=>{info.load(x.code);N('');},'pill'))):h('p',null,'No matching schemes in this result.')):null):null,
  h('div',{className:'grid'},card(fund?'Scheme NAV':'NSE equity',h('form',{className:'row',onSubmit:e=>{e.preventDefault();N('');info.load();}},input(fund?'AMFI scheme code':'Ticker symbol',info.query,info.Q,{required:true,placeholder:fund?'119018':'TCS'}),submit('Refresh',info.busy)),h('label',{className:'check'},h('input',{type:'checkbox',checked:auto,onChange:e=>A(e.target.checked)}),fund?'Refresh hourly while open':'Refresh every minute while open'),h('div',{className:'tools'},shortcuts.map(x=>h('button',{className:'pill',key:x,onClick:()=>{info.load(x);N('');}},x))),msg(info.error),
  data?h('div',null,h('h3',null,data.name),h('div',{className:'stats'},stat(fund?'NAV per unit':'Price','₹'+(fund?navFmt(data.price):fmt(data.price))),stat('Daily change',stats.change==null?'—':fmt(stats.change)+'%')),h('p',null,h('strong',null,data.delivery),' · ',dateLabel(data.asOf)),h('p',{className:'muted'},h('a',{href:data.url,target:'_blank',rel:'noreferrer'},data.source)),h(DeskCharts.PriceHistory,{key:data.symbol,rows:data.history,fund}),h('details',null,h('summary',null,'Latest observations'),table(['Date','₹ per '+(fund?'unit':'share')],data.history.slice(-10).reverse().map(x=>[x.date,fund?navFmt(x.close):fmt(x.close)]))),h('div',{className:'tools'},button('Save to watchlist',async()=>{try{await watch(data.symbol,data.name);N('Saved to your watchlist.');}catch(x){N(x.message);}})),msg(note)):null),
  swing?card('Trend indicators',h('p',{className:'muted'},'Calculated from available, unadjusted daily closes. Corporate actions can distort comparisons.'),stats?h('div',null,h('div',{className:'stats'},stat('20-session SMA',fmt(stats.sma20)),stat('50-session SMA',fmt(stats.sma50)),stat('14-session RSI',fmt(stats.rsi))),h('p',null,'Observations: '+data.history.length+' · Last dated close: '+data.history.at(-1).date)):msg(info.busy?'Loading history…':'Price history unavailable.')):null),
- swing?h(Sizes):null);
+ h(Research.Profile,{key:info.requested,symbol:info.requested,fund,swing}),swing?h(Sizes):null);
 }
 function Options(){
  const [spot,U]=state('25000'),[lot,L]=state('1'),[legs,A]=state([{type:'call',side:'buy',strike:'25000',premium:'150',qty:'1'}]);
@@ -128,13 +131,14 @@ function ScorerSection(){
     h('iframe',{ref:frame,title:'Parallax scoring instruments',src:'/scorer/?view=desk#growth',className:'lab-frame',onLoad:fit}),
     h('div',{className:'lab-links'},h('a',{href:standalone,target:'_blank',rel:'noopener'},'Open lab in a new tab'),h('a',{href:'/scorer/rulebook.md',target:'_blank',rel:'noopener'},'Read methodology')));
 }
-const sectionPaths={Stocks:'equity-tape',Scorer:'signal-lab',Funds:'fund-explorer',Swing:'swing-desk',Options:'payoff-studio',Notebook:'field-notes',Account:'system-console'};
+const sectionPaths={Morning:'morning-wire',Calculator:'calculator',Stocks:'equity-tape',Scorer:'signal-lab',Funds:'fund-explorer',Swing:'swing-desk',Options:'payoff-studio',Notebook:'field-notes',Account:'system-console'};
 function sectionFromAddress(){
-  return tabs.find(name=>'#'+sectionPaths[name]===window.location.hash);
+  return Object.keys(sectionPaths).find(name=>'#'+sectionPaths[name]===window.location.hash);
 }
 function App(){
+ const [ticker,setTicker]=state('TCS');
  const [user,U]=state(null),[ready,R]=state(false),[tab,T]=state('Stocks'),[book,B]=state(null),[error,E]=state('');
- function out(){U(null);B(null);E('');T('Stocks');}
+ function out(){setTicker('TCS');U(null);B(null);E('');T('Stocks');}
  effect(()=>{api('/api/me').then(U).catch(x=>{if(!/sign in|session expired/i.test(x.message))E(x.message);}).finally(()=>R(true));window.addEventListener('desk-signout',out);return ()=>window.removeEventListener('desk-signout',out);},[]);
  effect(()=>{let active=true;if(user){api('/api/book').then(b=>{if(active){B(b);T(sectionFromAddress()||b.home);E('');}}).catch(x=>{if(active)E(x.message);});}return ()=>{active=false;};},[user]);
  effect(()=>{
@@ -153,9 +157,11 @@ function App(){
  const watch=(symbol,note)=>update('save',{kind:'Watchlist',symbol,note});
 
  const view=sections[tab]||sections.Stocks;
+ const shortlist=()=>h(Research.Shortlist,{inspect:s=>{setTicker(s);openSection('Stocks');}});
  const screens={
-   Stocks:()=>h(Market,{key:'equity',watch}), Funds:()=>h(Market,{key:'fund',fund:true,watch}),
-   Swing:()=>h(Market,{key:'swing',swing:true,watch}), Options:()=>h(Options), Scorer:()=>h(ScorerSection),
+   Morning:()=>h(React.Fragment,null,h(Research.Morning),shortlist()), Calculator:()=>h(StrategyTools.Calculator),
+   Stocks:()=>h(Market,{key:'equity',watch,initialSymbol:ticker}), Funds:()=>h(Market,{key:'fund',fund:true,watch}),
+   Swing:()=>h(React.Fragment,null,shortlist(),h(Market,{key:'swing',swing:true,watch,initialSymbol:ticker})), Options:()=>h(React.Fragment,null,h(StrategyTools.Monthlies),h(Research.OptionsResearch),h(Options)), Scorer:()=>h(ScorerSection),
    Notebook:()=>h(Notebook,{book,update}), Account:()=>h(Account,{user,book,update,onExit})
  };
  let body;
@@ -170,6 +176,6 @@ function App(){
      h('header',{className:'hero'},h('span',{className:'kicker'},view[1]),h('h1',null,view[0]),h('p',null,view[2])),
      msg(error),book?(screens[tab]||screens.Stocks)():h('p',{role:'status'},'Loading your workspace…'),
      h('footer',null,'Parallax / Indian markets · INR · Asia/Kolkata')));
- return h(React.Fragment,null,h('a',{className:'skip',href:'#workspace',onClick:e=>{e.preventDefault();document.getElementById('workspace')?.focus();}},'Skip to workspace'),h(Header,{user}),body);
+ return h(React.Fragment,null,h('a',{className:'skip',href:'#workspace',onClick:e=>{e.preventDefault();document.getElementById('workspace')?.focus();}},'Skip to workspace'),h(Header,{user}),user?h(Research.Provider,{user,key:user.username+'/'+user.login},body):body);
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));
