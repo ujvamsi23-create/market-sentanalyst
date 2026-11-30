@@ -5,7 +5,10 @@ function gateway(services,mode){
  const app=express();app.disable('x-powered-by');
  const api=(fn)=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
  const research=require('./gemini.cjs').createResearchSessions({verify:t=>services.identity.call('me',{token:t})});
- const schedule=setInterval(()=>research.tick(),30000);schedule.unref();
+ const releaseStatus=require('./release-status.cjs').createReleaseMonitor();
+ const {tickMorning,openingDigest}=require('./research-news.cjs');
+ const advance=()=>Promise.allSettled([tickMorning(),research.tick()]);
+ const schedule=setInterval(advance,30000);schedule.unref();void advance();
  const token=req=>/(?:^|;\s*)desk_sid=([a-f0-9]{64})(?=;|$)/.exec(req.headers.cookie||'')?.[1]||'';
  app.use((req,res,next)=>{
   const host=req.get('host')||'';
@@ -24,6 +27,7 @@ function gateway(services,mode){
   res.cookie('desk_sid',t,{httpOnly:true,sameSite:'strict',path:'/',...(req.body.remember===true?{maxAge:account.expires-Date.now()}:{})});res.json(account);
  }));
  app.use(['/api','/scorer'],(req,res,next)=>services.identity.call('me',{token:token(req)}).then(user=>{req.user=user;next();},next));
+ app.get('/api/releases',api(async(req,res)=>res.json(await releaseStatus())));
  app.get('/api/me',(req,res)=>res.json(req.user));
  for(const action of ['logout','revoke'])app.post('/api/'+action,api(async(req,res)=>{await services.identity.call(action,{token:token(req)});research.forget(token(req),req.user.username,action==='revoke');res.clearCookie('desk_sid',{path:'/',sameSite:'strict',httpOnly:true});res.json({ok:true});}));
  app.use('/api/ai',(req,res,next)=>{
@@ -38,6 +42,11 @@ function gateway(services,mode){
   res.json(research.status(token(req)));
  }));
  app.post('/api/ai/disconnect',(req,res)=>{research.forget(token(req));res.json({connected:false});});
+ app.post('/api/ai/schedule',api(async(req,res)=>{
+  const session=research.schedule(token(req),req.body.auto);
+  if(session.auto)void research.run(token(req)).catch(()=>{});
+  res.json(research.status(token(req)));
+ }));
  app.post('/api/ai/brief',api(async(req,res)=>{
   const preview=await research.run(token(req),true);
   res.json({...research.status(token(req)),preview});
@@ -51,7 +60,7 @@ function gateway(services,mode){
   return {symbol:d.symbol,name:d.name,asOf:d.asOf,metrics:d.metrics,financials:d.financials.slice(-5),sources:d.sources};
  }
  app.post('/api/ai/explain',api(async(req,res)=>res.json(await research.explain(token(req),req.body.topic,req.body.symbol,instrumentEvidence))));
- app.get('/api/research/opening',api(async(req,res)=>res.json(await require('./research-news.cjs').openingDigest())));
+ app.get('/api/research/opening',api(async(req,res)=>res.json(await openingDigest())));
  app.get('/api/research/news',api(async(req,res)=>res.json(await require('./research-news.cjs').headlines())));
  app.get('/api/research/indices',api(async(req,res)=>res.json(await require('./market-context.cjs').indices())));
  app.get('/api/research/fund',api(async(req,res)=>{

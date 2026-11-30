@@ -4,7 +4,44 @@ Parallax is a local research application for Indian equities and mutual funds. O
 
 ## Run on your computer
 
-Install Git, Node.js 22.13+ and Python 3.10+. Clone the repository once.
+### Windows 10 or 11 from a fresh installation
+
+Open **PowerShell** and run this first block. Accept any Windows installer prompts. These commands install Git, Node.js 22 and Python 3.13.
+
+```powershell
+winget install --id Git.Git --exact --source winget --accept-source-agreements --accept-package-agreements
+winget install --id OpenJS.NodeJS.22 --exact --source winget --accept-source-agreements --accept-package-agreements
+winget install --id Python.Python.3.13 --exact --source winget --accept-source-agreements --accept-package-agreements
+```
+
+If Windows does not recognize `winget`, install or update [Microsoft App Installer](https://apps.microsoft.com/detail/9nblggh4nns1), reopen PowerShell and run the block.
+
+**Close and reopen PowerShell** so it sees the new tools. Paste the following block in the new window.
+
+```powershell
+Set-Location $HOME
+git clone https://github.com/ujvamsi23-create/market-sentanalyst.git
+if ($LASTEXITCODE -ne 0) { throw "Clone failed. Check the Git output above." }
+Set-Location market-sentanalyst
+$env:DESK_PYTHON = (py -3.13 -c "import sys; print(sys.executable)")
+if (-not $env:DESK_PYTHON) { throw "Python 3.13 was not found. Check its installation." }
+node tools/release.cjs
+```
+
+Keep that window open. When the launcher prints its address, open [Parallax on this computer](http://127.0.0.1:5173/) and select **Create a local account**. The first launch downloads dependencies and tests the release. The default database is SQLite, included with Node.js. Each person keeps their account and notebooks on their own computer.
+
+**Next launch** from PowerShell:
+
+```powershell
+Set-Location "$HOME\market-sentanalyst"
+node tools/release.cjs
+```
+
+Press **Ctrl+C** in the server window to stop. You can also double-click **Start-Desk.cmd** in the clone. If port 5173 is already in use, set `$env:DESK_PORT = '5174'` before launching and open the printed address.
+
+### macOS or Linux with prerequisites installed
+
+Install Git, Node.js 22.13+ with npm, Python 3.10+ and Python venv support, then run:
 
 ```sh
 git clone https://github.com/ujvamsi23-create/market-sentanalyst.git
@@ -12,7 +49,7 @@ cd market-sentanalyst
 node tools/release.cjs
 ```
 
-On Windows, double-click **Start-Desk.cmd** inside the clone. The first launch installs dependencies, tests the release and listens at http://127.0.0.1:5173/. Open the printed address in your browser. A busy port produces an error. Set DESK_PORT to another number, or 0 to select a free port. Create your own account on each device. Subsequent launches reuse that device's saved users, login history, watchlists and journal.
+### Optional MongoDB setup
 
 The default launch uses SQLite. For the full MongoDB configuration, start Docker Desktop and run `node tools/release.cjs --mongo`. The app creates a persistent local MongoDB volume and uses a separate free loopback port for the database. Close the current server before switching modes or restarting into a new release.
 
@@ -33,7 +70,7 @@ Price and NAV charts use dated provider observations. Each instrument identifies
 
 ## Morning wire and personal Gemini research
 
-Open **Morning wire** in the left navigation for Nifty 50 and Bank Nifty histories, dated news and the large-cap swing screen. **Connect Gemini** opens a private key dialog. Each person uses their own [Google AI Studio project](https://aistudio.google.com/apikey). Connecting with daily collection enabled authorizes two Google Search research stages per day. Instrument research is requested separately. Google applies its own service terms and quotas.
+Open **Morning wire** in the left navigation for Nifty 50 and Bank Nifty histories, dated news and the large-cap swing screen. **Connect Gemini** opens a private key dialog. Each person uses their own [Google AI Studio project](https://aistudio.google.com/apikey). The desk collects public news at 08:00 IST. At 08:30 a connected session with daily updates enabled requests one grounded Gemini edition covering the catalyst, sector impact and a condition to watch. Quota errors show the local digest and defer retries. The chart compares benchmark returns across shared trading dates. Select a topic in the coverage chart to read its sources. Instrument research is requested separately. Google applies its own service terms and quotas.
 
 The loopback server holds the Gemini key and briefing in memory for the current login. Logout, session expiry, disconnect and server restart clear the connection. Sign out all sessions clears that account's connections. The server must be awake and the session valid at 08:00 and 08:30 Asia/Kolkata. A later start catches up using the scheduled information cutoff and labels the actual generation time. The app requires source citations for Gemini output. **Use my Gemini account in another tab** provides a copyable research question for a separate Google login.
 
@@ -41,12 +78,12 @@ Stock profiles show dated financial statements and quality checks. The swing scr
 
 ## Updates on every device
 
-Use **Start-Desk.cmd** or `node tools/release.cjs` for each launch. The launcher checks the clone's `origin/main`, prepares a release on that computer and runs it on the next start. Open **System console** to see the running version and commit. An already-open session continues until you close it.
+Use **Start-Desk.cmd** or `node tools/release.cjs` for each launch. The launcher checks the clone's `origin/main`, prepares a release on that computer and runs it on the next start. Open **System console** to see the running version and commit. The version button in the header shows the running commit and release highlights. The desk checks the configured origin’s main branch about every five minutes while signed in. When an update is available, select the notice for its highlights and restart using the same launch command to install it. Your current session continues until you stop the server.
 
 1. **Protect local work and history.** The launcher checks the Git ancestry and tracked edits, and keeps the current release when the fetch fails, the remote rewinds or the source checkout has edits.
 2. **Test before activation.** A candidate runs in a separate Git worktree. The release check verifies dependency installation and runs the scorer and service tests with temporary accounts and databases. A failed check preserves the last tested release.
 3. **Recover the previous version.** Stop the app and run `node tools/release.cjs --rollback`. For MongoDB, add `--mongo`. The launcher remembers the rollback and skips that rejected commit on subsequent launches. A rollback changes application code. Back up private data before a release that changes a database format.
 
-`node tools/release.cjs --check` prepares a tested version without starting the app. GitHub Actions runs repository checks on pushes and pull requests. Publishing an update consists of committing the source and pushing `main`. Users keep their own local data directory across releases. First-time installers need network access to obtain the repository and dependencies.
+`node tools/release.cjs --check` prepares a tested version without starting the app. GitHub Actions runs repository checks on pushes and pull requests. To publish a numbered release, update the version in `market-desk/package.json` and `package-lock.json`, write user-facing highlights in `market-desk/release-notes.json`, and push the commit to `main`. Updates without a version change use commit subjects as their highlights. Users keep their own local data directory across releases. First-time installers need network access to obtain the repository and dependencies.
 
 The checkout contains the application, public market observations, tests and rulebook. Passwords, session records, encryption keys, cache files and personal notebooks stay on the device. See [local storage and backup instructions](market-desk/README.md).

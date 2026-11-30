@@ -4,8 +4,8 @@ const {promisify}=require('node:util');
 const path=require('node:path');
 const run=promisify(execFile);
 let rows=[], fetchedAt=0, pending;
-async function headlines(cutoff=Date.now()){
-  if(Date.now()-fetchedAt>600000){
+async function headlines(cutoff=Date.now(),minFetch=0){
+  if(Date.now()-fetchedAt>600000||fetchedAt<minFetch){
     if(!pending)pending=run(process.env.DESK_PYTHON||(process.platform==='win32'?'python':'python3'),[path.join(__dirname,'news_feed.py')],{windowsHide:true,timeout:14000,maxBuffer:2e6})
       .then(({stdout})=>{rows=JSON.parse(stdout);fetchedAt=Date.now();}).catch(()=>{}).finally(()=>{pending=null;});
     await pending;
@@ -18,22 +18,44 @@ async function headlines(cutoff=Date.now()){
   }).slice(0,15);
   return {items,asOf:new Date(cutoff).toISOString(),fetchedAt:fetchedAt||null};
 }
-async function openingDigest(now=Date.now()){
-  const day=new Date(now+19800000).toISOString().slice(0,10);
-  const cutoff=Math.min(now,Date.parse(day+'T08:30:00+05:30'));
-  const feed=await headlines(cutoff);
-  const groups=[
-    ['Policy and rates',/\b(rbi|rate|inflation|monetary|bond|rupee)\b/i,'Compare bank leadership against the broad index and check the RBI release before sizing a position.'],
-    ['Global and commodity cues',/\b(global|oil|crude|fed|dollar|china|us|asia)\b/i,'Check currency and commodity exposure in the latest company disclosures.'],
-    ['Earnings and exchange news',/\b(earnings|profit|result|sebi|filing|board|dividend)\b/i,'Check the dated exchange filing and whether the event falls before monthly expiry.'],
-    ['Market positioning',/.+/,'Watch price and volume confirmation at the next open before treating the headline as a swing setup.']
-  ];
-  const used=new Set(),sections=[];
-  for(const [label,pattern,implication] of groups){
-    const items=feed.items.filter(n=>!used.has(n.url)&&pattern.test(n.title)).slice(0,2);
-    for(const item of items)used.add(item.url);
-    if(items.length)sections.push({label,implication,items});
-  }
-  return {asOf:feed.asOf,sections};
+const topics=[
+  ['Policy and rates',/\b(rbi|rates?|inflation|monetary|bonds?|rupee)\b/i,'Compare bank leadership with the broad index. Verify the policy date and decision.'],
+  ['Global markets',/\b(global|oil|crude|fed|dollar|china|us|asia|commodity)\b/i,'Check the rupee and input-cost exposure of the companies on your watchlist.'],
+  ['Corporate events',/\b(earnings|profits?|results?|sebi|filings?|board|dividend)\b/i,'Check the exchange filing and the event date against monthly expiry.'],
+  ['Market positioning',/.*/,'Look for price and volume confirmation when the market opens.']
+];
+function digest(feed){
+  const groups=topics.map(([label,,implication])=>({label,implication,items:[]}));
+  for(const item of feed.items)groups[topics.findIndex(([,pattern])=>pattern.test(item.title))].items.push(item);
+  return {asOf:feed.asOf,sections:groups.filter(g=>g.items.length),total:feed.items.length};
 }
-module.exports={headlines,openingDigest};
+function createMorningFeed(read=headlines,now=Date.now){
+  let day='',stages;
+  async function stage(cache,key,cutoff){
+    const slot=cache[key]||={};
+    if(slot.feed?.items.length||now()<slot.retryAt)return slot.feed;
+    if(!slot.pending)slot.pending=read(cutoff,cutoff).then(feed=>{
+      slot.feed=feed;slot.retryAt=now()+300000;return feed;
+    }).finally(()=>{slot.pending=null;});
+    return slot.pending;
+  }
+  async function opening(time=now()){
+    const date=new Date(time+19800000).toISOString().slice(0,10);
+    if(date!==day){day=date;stages={};}
+    const cache=stages,start=Date.parse(date+'T08:00:00+05:30'),edition=start+1800000;
+    if(time<start)return {...digest(await read(time)),phase:'preview',collectedAt:null};
+    const early=await stage(cache,'collection',start);
+    const final=time>=edition?await stage(cache,'edition',edition):null;
+    const items=[...new Map([...(early?.items||[]),...(final?.items||[])].map(n=>[n.url,n])).values()]
+      .sort((a,b)=>Date.parse(b.published)-Date.parse(a.published));
+    return {...digest({asOf:new Date(final?edition:start).toISOString(),items}),
+      phase:time>=edition?'edition':'collection',collectedAt:early?.items.length?early.asOf:null};
+  }
+  function tick(){
+    const time=now(),mins=new Date(time+19800000).toISOString().slice(11,16);
+    if(mins>='08:00')return opening(time);
+  }
+  return {opening,tick};
+}
+const morning=createMorningFeed();
+module.exports={headlines,openingDigest:morning.opening,tickMorning:morning.tick,createMorningFeed};

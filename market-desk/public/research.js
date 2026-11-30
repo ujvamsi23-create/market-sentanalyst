@@ -8,15 +8,29 @@ const Research=(()=>{
   const at=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST':'—';
   const linkTV=s=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent('NSE:'+s);
   const linkGF=s=>'https://www.google.com/finance/quote/'+encodeURIComponent(s)+':NSE';
-  function useResource(path){
+  function useResource(path,refresh=0){
     const [v,set]=useState({}),[attempt,retry]=useState(0);
     useEffect(()=>{
-      const abort=new AbortController();set({});
-      fetch(path,{signal:abort.signal}).then(async r=>{
-        const body=await r.json();if(!r.ok)throw Error(body.error||'Data unavailable.');return body;
-      }).then(data=>set({data})).catch(err=>{if(!abort.signal.aborted)set({error:err.message});});
-      return ()=>abort.abort();
-    },[path,attempt]);
+      const abort=new AbortController();
+      let pending=false;
+      set({});
+      async function update(){
+        if(pending)return;
+        pending=true;
+        try{
+          const r=await fetch(path,{signal:abort.signal});
+          const data=await r.json();
+          if(!r.ok)throw Error(data.error||'Data unavailable.');
+          if(!abort.signal.aborted)set({data});
+        }catch(err){if(!abort.signal.aborted)set(old=>({...old,error:err.message}));}
+        finally{pending=false;}
+      }
+      const onVisible=()=>{if(!document.hidden)update();};
+      update();
+      const timer=refresh&&setInterval(onVisible,refresh);
+      if(refresh)document.addEventListener('visibilitychange',onVisible);
+      return ()=>{abort.abort();clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
+    },[path,attempt,refresh]);
     return {...v,retry:()=>retry(n=>n+1)};
   }
   function Pending({value,label}){
@@ -25,7 +39,7 @@ const Research=(()=>{
   function Provider({user,children}){
     const [status,setStatus]=useState({connected:false}),[open,setOpen]=useState(false),[error,setError]=useState('');
     const [answers,setAnswers]=useState({}), requestVersion=useRef(0);
-    const news=useResource('/api/research/news');
+    const news=useResource('/api/research/news',300000);
     async function request(action,body){
       const r=await fetch('/api/ai/'+action,{method:body?'POST':'GET',headers:{'X-Desk-User':user.username,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
       const value=await r.json();if(!r.ok){if(r.status===401||r.status===409)window.dispatchEvent(new Event('desk-signout'));throw Error(value.error||'Research failed.');}
@@ -38,7 +52,10 @@ const Research=(()=>{
         try{const data=await request('session');if(live&&id===requestVersion.current){setStatus(data);setError('');if(!data.connected)setAnswers({});}}
         catch(e){if(live)setError(e.message);}
       }
-      poll();const timer=setInterval(poll,30000);return ()=>{live=false;clearInterval(timer);};
+      const onVisible=()=>{if(!document.hidden)poll();};
+      poll();const timer=setInterval(onVisible,30000);
+      document.addEventListener('visibilitychange',onVisible);
+      return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
     },[user.username]);
     async function change(action,body){
       const id=++requestVersion.current;
@@ -68,9 +85,9 @@ const Research=(()=>{
       status.connected&&button('Disconnect Gemini',async()=>{try{await change('disconnect',{});close();}catch(e){setError(e.message);}},'pill',{disabled:busy}));
   }
   function RailBrief({onOpen}){
-    const {status,news,open}=useContext(Session),report=status.edition||status.brief;
+    const {status,open}=useContext(Session),report=status.edition;
     return h('section',{className:'rail-brief','aria-label':'Morning analysis'},h('small',null,'MORNING EDITION'),h('button',{className:'brief-time',onClick:onOpen},'08:30 ',h('small',null,'IST')),
-      h('p',null,report?report.blocks[0].text.slice(0,125):news.data?.items?.[0]?.title||'Indian market news and the pre-open playbook.'),
+      h('p',null,report?'Gemini edition ready':status.auto?'Daily edition enabled':'Daily market briefing'),
       button('Read briefing',onOpen,'pill'),h('button',{className:'key-link',onClick:open},status.connected?'Manage Gemini':'Connect Gemini'));
   }
   function Answer({report}){
@@ -85,8 +102,9 @@ const Research=(()=>{
       return h('section',{key:i,className:'ai-block'},h('div',{className:'ai-text'},...parts),h('ol',null,b.citations.map((c,j)=>h('li',{key:j},external(c.title,c.url)))));
     }
     return h('article',{className:'ai-answer'},h('small',null,report.model+' · Generated '+at(report.generatedAt)),
-      report.blocks.map(block),report.suggestions.map((html,i)=>h('iframe',{key:i,title:'Google Search suggestions',className:'google-suggestions',sandbox:'allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',srcDoc:'<meta http-equiv="Content-Security-Policy" content="default-src '+ "'none'; style-src 'unsafe-inline'; img-src data:" +'">'+html})));
+      report.blocks.map(block),h(Suggestions,{items:report.suggestions}));
   }
+  function Suggestions({items=[]}){return items.map((html,i)=>h('iframe',{key:i,title:'Google Search suggestions',className:'google-suggestions',sandbox:'allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',srcDoc:'<meta http-equiv="Content-Security-Policy" content="default-src '+ "'none'; style-src 'unsafe-inline'; img-src data:" +'">'+html}));}
   function GeminiHandoff({prompt}){
     const [feedback,setFeedback]=useState('');
     async function copy(){
@@ -122,29 +140,39 @@ const Research=(()=>{
     const v=useResource('/api/research/indices');
     return v.data?h('div',{className:'indices'},v.data.indices.map(r=>h(IndexTile,{key:r.symbol,row:r}))):h(Pending,{value:v,label:'index observations'});
   }
-  function OpeningDigest(){
-    const v=useResource('/api/research/opening');
-    if(!v.data)return h(Pending,{value:v,label:'opening digest'});
-    return h('section',{className:'opening-digest'},h('h3',null,'Opening digest'),h('small',null,'Local news rules · cutoff '+at(v.data.asOf)),
-      v.data.sections.length?v.data.sections.map(group=>h('article',{key:group.label,className:'news-item'},h('b',null,group.label),
-        group.items.map(n=>h('div',{key:n.url},external(n.title,n.url),h('small',null,' · '+n.publisher+' · '+at(n.published)))),
-        h('p',null,group.implication))):notice('No sourced headlines available before the cutoff.'));
-  }
   function Morning(){
-    const ctx=useContext(Session),s=ctx.status,[busy,B]=useState(false),[err,E]=useState(''),[preview,P]=useState(null);
+    const ctx=useContext(Session),s=ctx.status;
+    const [filter,setFilter]=useState(''),[busy,B]=useState(false),[err,E]=useState(''),[preview,P]=useState(null);
+    const indices=useResource('/api/research/indices',300000),opening=useResource('/api/research/opening',60000);
+    const d=opening.data,report=s.edition||(s.connected&&preview?.day===s.day&&preview.version===ctx.requestVersion.current?preview.report:null);
+    const selected=d?.sections.find(g=>g.label===filter),isWaiting=s.retryAt>Date.now();
     async function run(){
-      if(!s.connected){ctx.open();return;}
+      const id=ctx.requestVersion.current;
       B(true);E('');
-      try{const res=await ctx.request('brief',{});ctx.setStatus(res);P(res.preview||null);}catch(e){E(e.message);}finally{B(false);}
+      try{
+        const res=await ctx.request('brief',{});
+        if(id===ctx.requestVersion.current){ctx.setStatus(res);P(res.preview?{report:res.preview,day:res.day,version:id}:null);}
+      }catch(e){E(e.message);}finally{B(false);}
     }
-    return h(React.Fragment,null,h(Indices),h('div',{className:'morning-grid'},
-      card('Morning research',h('p',{className:'kicker'},'08:00 collection / 08:30 edition · IST'),
-        h('p',null,'The local server collects sourced news and prepares the edition while your Gemini session is active. A late start produces a catch-up briefing using the morning cutoff.'),
-        h('div',{className:'tools'},button(s.connected?(s.edition?'View current edition':busy||s.busy?'Preparing briefing…':'Prepare briefing'):'Connect Gemini',run,'btn',{disabled:busy||s.busy||!!s.edition}),s.connected&&button('Connection settings',ctx.open)),
-        h('small',null,s.connected?(s.auto?'Daily collection enabled':'Manual collection')+' · '+s.model:'Gemini disconnected'),
-        h(GeminiHandoff,{prompt:'Prepare an Indian market research briefing as known by 08:30 IST on '+new Date(Date.now()+19800000).toISOString().slice(0,10)+'. Search dated sources; cover the Nifty 50, Bank Nifty, global cues, RBI and company filings, sector implications, swing scenarios, monthly covered calls and cash-secured puts. Give publication times and link sources. Exclude later news.'}),notice(err||s.error||ctx.error),h(Answer,{report:s.edition||s.brief||(s.connected&&preview)}),
-        !s.brief&&!s.edition&&h(OpeningDigest),s.edition&&s.brief&&h('details',null,h('summary',null,'08:00 source digest'),h(Answer,{report:s.brief}))),
-      card('Latest market news',h('small',null,'Google News · latest available headlines'),ctx.news.data?ctx.news.data.items.length?ctx.news.data.items.map((n,i)=>h('article',{key:i,className:'news-item'},h('small',null,n.publisher+' · '+at(n.published)),external(n.title,n.url))):notice('No dated headlines available.'):h(Pending,{value:ctx.news,label:'headlines'}))));
+    async function toggle(){
+      B(true);E('');
+      try{await ctx.change('schedule',{auto:!s.auto});}catch(e){E(e.message);}finally{B(false);}
+    }
+    const summary=s.edition?'Gemini edition ready':s.busy||busy?'Research in progress':isWaiting?'Local digest · Gemini retry scheduled':s.auto?'Gemini scheduled':s.connected?'Gemini on demand':'Local digest';
+    return h('div',{className:'wire'},
+      h('div',{className:'edition-track','aria-label':'Daily edition schedule'},h('b',null,h('i',null),summary),
+        h('span',null,h('b',null,'08:00'),' Sources',d?.collectedAt?' ✓':''),h('span',null,h('b',null,'08:30'),' Edition',s.edition?' ✓':''),h('small',null,'IST · '+new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'}))),
+      h('div',{className:'wire-overview'},h(Wire.Benchmarks,{resource:indices}),h(Wire.Coverage,{data:d,active:selected?.label,choose:setFilter})),
+      h(Wire.Brief,{report,data:d,onConnect:ctx.open,connected:s.connected}),
+      report&&h('details',{className:'wire-detail'},h('summary',null,'Full Gemini analysis and citations'),h(Answer,{report:{...report,suggestions:[]}})),
+      report?.suggestions?.length>0&&h(Suggestions,{items:report.suggestions}),
+      h('details',{className:'wire-detail'},h('summary',null,'Edition settings',s.auto?' · Daily updates on':''),h('p',null,'Public headlines are collected at 08:00 IST. A connected Gemini session researches the 08:30 edition while the desk is running.'),
+        notice(err||s.error||ctx.error||opening.error),isWaiting&&h('p',null,'Next eligible attempt · '+at(s.retryAt)),
+        h('div',{className:'tools'},button(s.connected?'Connection settings':'Connect Gemini',ctx.open,'pill'),s.connected&&button(s.auto?'Pause daily edition':'Enable daily edition',toggle,'pill',{disabled:busy}),
+          s.connected&&!s.edition&&button('Research now',run,'pill',{disabled:busy||s.busy||isWaiting})),
+        h(GeminiHandoff,{prompt:'Prepare the Indian pre-open market briefing for '+new Date(Date.now()+19800000).toISOString().slice(0,10)+' using dated sources available by 08:30 IST. Cite the material catalyst, sector impact and swing confirmation, and identify monthly option and fund risks.'})),
+      h(Wire.Stories,{key:selected?.label||'latest',items:selected?selected.items:ctx.news.data?.items,title:selected?selected.label+' · morning sources':'Latest market news',empty:ctx.news.error||(ctx.news.data?'No dated headlines available.':'Loading latest headlines…')}),
+      selected&&button('Show latest news',()=>setFilter(''),'pill'));
   }
   function Profile({fund=false,swing=false,symbol}){
     const v=useResource('/api/research/'+(fund?'fund':'equity')+'?symbol='+encodeURIComponent(symbol)),d=v.data;
@@ -167,7 +195,7 @@ const Research=(()=>{
       h(Ask,{topic:fund?'fund':swing?'swing':'stock',symbol}));
   }
   function Shortlist({inspect}){
-    const v=useResource('/api/research/shortlist'),d=v.data;
+    const v=useResource('/api/research/shortlist',600000),d=v.data;
     return card('Large-cap swing shortlist',d?h(React.Fragment,null,h('small',{className:'kicker'},'Up to 10 / '+d.asOf),
       h('p',null,d.assessed+' assessed · '+d.eligible+' qualified. '+d.coverageNote),
       d.items.length?table(['Rank','Company','Close ₹','20-session move','RSI','Setup'],d.items.map((r,i)=>[i+1,button(r.symbol,()=>inspect(r.symbol),'pill'),num(r.price),num(r.return20d)+'%',num(r.rsi),r.reason])):notice('No verified setup clears every filter in the available data.'),

@@ -32,7 +32,7 @@ function Header({user}){
   const [now,setNow]=state(()=>new Date());
   effect(()=>{const id=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(id);},[]);
   const clock=now.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
-  return h('header',{className:'mast'},h(Brand),h('div',{className:'mast-meta'},h('time',{dateTime:now.toISOString()},clock+' IST'),h('span',{className:'user-chip'},h(Icon,{name:user?'user':'lock'}),user?user.username:'Local terminal')));
+  return h('header',{className:'mast'},h(Brand),h('div',{className:'mast-meta'},user&&h(ReleaseNotice,{user,key:user.username}),h('time',{dateTime:now.toISOString()},clock+' IST'),h('span',{className:'user-chip'},h(Icon,{name:user?'user':'lock'}),user?user.username:'Local terminal')));
 }
 function Rail({tab,onTab}){
   return h('aside',{className:'rail'},h('div',{className:'rail-label'},'Workspace'),
@@ -173,7 +173,7 @@ function App(){
    h('div',{className:'login-side'},msg(error),h(Login,{onUser:U})));
  else body=h('div',{className:'frame'},h(Rail,{tab,onTab:openSection}),
    h('main',{className:'shell',id:'workspace',tabIndex:-1},
-     h('header',{className:'hero'},h('span',{className:'kicker'},view[1]),h('h1',null,view[0]),h('p',null,view[2])),
+     h('header',{className:tab==='Morning'?'hero wire-mast':'hero'},h('span',{className:'kicker'},view[1]),h('h1',null,view[0]),tab!=='Morning'&&h('p',null,view[2])),
      msg(error),book?(screens[tab]||screens.Stocks)():h('p',{role:'status'},'Loading your workspace…'),
      h('footer',null,'Parallax / Indian markets · INR · Asia/Kolkata')));
  return h(React.Fragment,null,h('a',{className:'skip',href:'#workspace',onClick:e=>{e.preventDefault();document.getElementById('workspace')?.focus();}},'Skip to workspace'),h(Header,{user}),user?h(Research.Provider,{user,key:user.username+'/'+user.login},body):body);

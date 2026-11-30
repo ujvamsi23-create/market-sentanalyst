@@ -13,7 +13,7 @@ test('Price periods and expiry lines use recorded dates and exact strike knees',
   const data=expiry(legs,100,1).chart;
   assert.ok(data.some(p=>p.spot===103&&p.pnl===-3));assert.ok(data.some(p=>p.spot===106&&p.pnl===0));
 });
-test('Local Git origin handles healthy upgrades, bad releases, rollbacks, edits, rewrites and outage',t=>{
+test('Local Git origin handles healthy upgrades, bad releases, rollbacks, edits, rewrites and outage',async t=>{
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'desk-updates-')),publisher=path.join(tmp,'publisher'),repo=path.join(tmp,'client'),cache=path.join(tmp,'cache');
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true,maxRetries:4,retryDelay:150}));
   const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
@@ -26,7 +26,18 @@ test('Local Git origin handles healthy upgrades, bad releases, rollbacks, edits,
   const first=commit('first');git(tmp,'clone',path.join(tmp,'origin.bundle'),repo);
   const check=dir=>{if(fs.readFileSync(path.join(dir,'market-desk','start.cjs'),'utf8')==='bad')throw Error('bad candidate');};
   const run=rollback=>select({repo,cache,mode:'sqlite',verify:check,log:()=>{},rollback}).sha;
-  assert.equal(run(),first);const second=commit('second');assert.equal(run(),second);
+  const {createReleaseMonitor}=require('../market-desk/release-status.cjs');
+  let time=0;
+  const notes={version:'1.0.0',highlights:['Original release']};
+  const monitor=createReleaseMonitor({cwd:repo,revision:first,now:()=>time,notes});
+  assert.equal((await monitor()).state,'current');
+  fs.writeFileSync(path.join(publisher,'market-desk','package.json'),JSON.stringify({version:'1.1.0'}));
+  fs.writeFileSync(path.join(publisher,'market-desk','release-notes.json'),JSON.stringify({version:'1.1.0',highlights:['Charts and citations']}));
+  assert.equal(run(),first);const second=commit('second');time+=300001;
+  const notification=await monitor();
+  assert.equal(notification.state,'available');assert.equal(notification.current.revision,first);
+  assert.equal(notification.latest.revision,second);assert.deepEqual(notification.latest.highlights,['Charts and citations']);
+  assert.equal(git(repo,'rev-parse','HEAD'),first);assert.equal(run(),second);
   commit('bad');assert.equal(run(),second);const third=commit('third');assert.equal(run(),third);
   assert.equal(run(true),second);assert.equal(run(),second);
   const fourth=commit('fourth');fs.writeFileSync(path.join(repo,'market-desk','start.cjs'),'local edit');assert.equal(run(),second);

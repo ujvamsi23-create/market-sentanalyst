@@ -1,5 +1,5 @@
 'use strict';
-const {headlines}=require('./research-news.cjs');
+const {openingDigest}=require('./research-news.cjs');
 const endpoint='https://generativelanguage.googleapis.com/v1beta';
 const models=['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-3-flash-preview','gemini-2.5-flash'];
 const fault=(status,message)=>Object.assign(new Error(message),{status});
@@ -15,9 +15,18 @@ async function google(path,key,body,signal){
       ...(body?{body:JSON.stringify(body)}:{}),
       signal:AbortSignal.any([signal,AbortSignal.timeout(body?85000:12000)])});
   }catch{throw fault(503,'Google could not be reached. Retry the session connection.');}
-  if(!res.ok)throw fault(400, res.status===429?'Google quota reached. Check your project quota before retrying.':
-    [400,401,403].includes(res.status)?'Google rejected this request. Check the key, model access and billing in AI Studio.':
-    'Google returned HTTP '+res.status+'. Check the model and try again.');
+  if(!res.ok){
+    if(res.status===429){
+      const header=res.headers.get('retry-after');
+      const body=await res.json().catch(()=>({}));
+      const delay=body.error?.details?.find(d=>typeof d.retryDelay==='string')?.retryDelay;
+      const headerMs=header&&/^\d+(\.\d+)?$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now();
+      const retryMs=Math.max(Number.isFinite(headerMs)?headerMs:0,/^\d+(\.\d+)?s$/.test(delay)?parseFloat(delay)*1000:0);
+      throw Object.assign(fault(429,'Google project quota reached.'),{retryMs});
+    }
+    throw fault([400,401,403].includes(res.status)?400:502,[400,401,403].includes(res.status)?
+      'Google rejected this request. Check the key, model access and billing in AI Studio.':'Google returned HTTP '+res.status+'.');
+  }
   return res.json();
 }
 async function selectModel(key,signal){
@@ -60,7 +69,7 @@ async function grounded(session,prompt){
   if(!blocks.some(b=>b.citations.length))throw fault(502,'Google returned no verifiable search citations. Retry for a sourced analysis.');
   return {blocks,suggestions,model:session.model,generatedAt:new Date().toISOString()};
 }
-function createResearchSessions({verify,generate=grounded,choose=selectModel,news=headlines,now=Date.now}){
+function createResearchSessions({verify,generate=grounded,choose=selectModel,opening=openingDigest,now=Date.now}){
   const sessions=new Map(), changes=new Map();
   function drop(token){
     const s=sessions.get(token);
@@ -85,48 +94,57 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,new
       const model=await choose(key,abort.signal);
       await verify(token);
       if(changes.get(token)?.abort!==abort||abort.signal.aborted)throw fault(409,'Connection was cancelled.');
-      const s={user:user.username,key,auto,model,expires:user.expires,abort,day:'',brief:null,edition:null,busy:false,error:'',attempts:0};
+      const s={user:user.username,key,auto,model,expires:user.expires,abort,day:'',edition:null,busy:false,error:'',attempts:0};
       sessions.set(token,s);
     }finally{if(changes.get(token)?.abort===abort)changes.delete(token);}
     return status(token);
   }
   function resetDay(s){
     const {day}=clock(now());
-    if(s.day!==day){Object.assign(s,{day,brief:null,edition:null,error:'',attempts:0,retryAt:0});}
+    if(s.day!==day)Object.assign(s,{day,edition:null,error:'',attempts:0,retryAt:Math.max(s.providerUntil||0,0)});
   }
   function status(token){
     const s=get(token);
     if(!s)return {connected:false};
     resetDay(s);
-    return {connected:true,auto:s.auto,model:s.model,busy:s.busy,day:s.day,brief:s.brief,edition:s.edition,error:s.error};
+    return {connected:true,auto:s.auto,model:s.model,busy:s.busy,day:s.day,edition:s.edition,error:s.error,retryAt:s.retryAt||null};
+  }
+  function schedule(token,auto){
+    const s=get(token);
+    if(!s)throw fault(400,'Connect Gemini for this session.');
+    if(typeof auto!=='boolean')throw fault(400,'Choose a daily briefing setting.');
+    s.auto=auto;
+    return status(token);
   }
   async function run(token,manual=false){
-    const s=get(token);if(!s){if(manual)throw fault(400,'Connect your Gemini key first.');return;}
+    const s=get(token);
+    if(!s){if(manual)throw fault(400,'Connect Gemini for this session.');return;}
     resetDay(s);
     const {day,minutes}=clock(now());
-    if(s.busy||(!manual&&(!s.auto||s.edition||minutes<480||s.attempts>=3||now()<s.retryAt)))return;
-    if(!manual&&s.brief&&minutes<510)return;
-    s.busy=true;s.error='';
+    if(s.busy||s.edition||now()<s.retryAt||(!manual&&(!s.auto||minutes<510)))return;
+    const preview=minutes<510;
+    const cutoff=preview?now():Date.parse(day+'T08:30:00+05:30');
+    s.busy=true;
     try{
       try{await verify(token);}catch(e){if(e.status===401)drop(token);throw e;}
-      if(get(token)!==s)return;
-      const early=minutes<480;
-      const cutoff=early?now():Date.parse(day+'T08:00:00+05:30');
-      const dateLabel=new Date(cutoff).toISOString();
-      if(!s.brief||early){
-        const feed=await news(cutoff);
-        if(get(token)!==s)return;
-        const brief=await generate(s,'Compile a dated Indian pre-market news digest as known by '+dateLabel+'. Exclude later events. Cover RBI, macro, overnight global moves, sectors and material filings. For each material item give publication time, what happened, why it matters and a source. Flag weekends/holidays and the previous session. Treat headline leads as unverified: '+JSON.stringify(feed.items.map(x=>[x.title,x.publisher,x.published])));
-        if(get(token)!==s||clock(now()).day!==day)return;
-        if(early){s.preview=brief;return brief;}
-        s.brief=brief;s.attempts=0;
+      const feed=await opening(cutoff);
+      if(get(token)!==s||clock(now()).day!==day)return;
+      const leads=feed.sections.flatMap(g=>g.items.map(i=>[i.title,i.publisher,i.published])).slice(0,24);
+      const result=await generate(s,'Write the Indian market briefing as known at '+new Date(cutoff).toISOString()+' ('+day+' IST). Exclude later developments. State if markets are closed. Start with three separate lines in this exact format, with at most 18 words after each bar: Catalyst | the most material verified event; Impact | the likely transmission to a sector; Watch | a specific condition that would confirm or invalidate the inference. Cite facts. Then explain dated events, what changed since 08:00 IST, swing confirmation, monthly covered calls and cash-secured puts, assignment risk and fund exposure. Separate facts from scenarios. Never invent levels or a trade. Dated public headline leads for verification: '+JSON.stringify(leads));
+      if(get(token)!==s||clock(now()).day!==day)return;
+      s.error='';s.retryAt=0;s.attempts=0;
+      if(preview)return result;
+      s.edition=result;
+    }catch(e){
+      if(get(token)===s&&clock(now()).day===day){
+        s.error=e.status?e.message:'Research unavailable.';
+        s.attempts++;
+        s.providerUntil=e.retryMs?now()+e.retryMs:0;
+        const tomorrow=Date.parse(day+'T08:30:00+05:30')+86400000;
+        const backoff=s.attempts>=3?tomorrow:now()+s.attempts*15*60000;
+        s.retryAt=Math.max(s.providerUntil,backoff);
       }
-      if(minutes>=510&&!s.edition){
-        const result=await generate(s,'Write the Indian 08:30 IST swing-trader briefing for '+day+'. Only use information available by 08:30 IST that day. Distinguish the 08:00 news from the last 30 minutes. Give detailed news with publication times, transmission to sectors, bullish/base/bearish conditions, invalidation, covered-call and cash-secured-put assignment risks, and implications for fund investors. Identify market closures. Cite sources for factual claims. 08:00 collection: '+JSON.stringify(s.brief.blocks.map(b=>b.text)).slice(0,12000));
-        if(get(token)===s&&clock(now()).day===day)s.edition=result;
-      }
-    }catch(e){if(get(token)===s){s.error=e.status?e.message:'Research unavailable.';s.attempts++;s.retryAt=now()+15*60000;}if(manual)throw e;}
-    finally{s.busy=false;}
+    }finally{s.busy=false;}
   }
   async function explain(token,topic,symbol,evidence){
     const s=get(token);if(!s)throw fault(400,'Connect Gemini for this session.');
@@ -143,6 +161,6 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,new
     }finally{s.asking=false;}
   }
   async function tick(){await Promise.allSettled([...sessions.keys()].map(t=>run(t)));}
-  return {connect,forget,status,run,explain,tick};
+  return {connect,forget,status,schedule,run,explain,tick};
 }
 module.exports={createResearchSessions,clock,grounded};
