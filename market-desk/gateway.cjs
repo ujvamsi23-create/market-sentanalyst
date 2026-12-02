@@ -7,8 +7,10 @@ function gateway(services,mode){
  const research=require('./gemini.cjs').createResearchSessions({verify:t=>services.identity.call('me',{token:t})});
  const releaseStatus=require('./release-status.cjs').createReleaseMonitor();
  const {tickMorning,openingDigest}=require('./research-news.cjs');
- const advance=()=>Promise.allSettled([tickMorning(),research.tick()]);
- const schedule=setInterval(advance,30000);schedule.unref();void advance();
+ const directory=require('./instruments.cjs').createDirectory();
+ const patterns=require('./patterns.cjs').createPatterns();
+ const advance=()=>{directory.refresh();return Promise.allSettled([tickMorning(),research.tick(patterns.status())]);};
+ const schedule=setInterval(advance,30000);schedule.unref();
  const token=req=>/(?:^|;\s*)desk_sid=([a-f0-9]{64})(?=;|$)/.exec(req.headers.cookie||'')?.[1]||'';
  app.use((req,res,next)=>{
   const host=req.get('host')||'';
@@ -27,6 +29,8 @@ function gateway(services,mode){
   res.cookie('desk_sid',t,{httpOnly:true,sameSite:'strict',path:'/',...(req.body.remember===true?{maxAge:account.expires-Date.now()}:{})});res.json(account);
  }));
  app.use(['/api','/scorer'],(req,res,next)=>services.identity.call('me',{token:token(req)}).then(user=>{req.user=user;next();},next));
+ app.get('/api/instruments',api(async(req,res)=>res.json(directory.find(req.query))));
+ app.get('/api/research/patterns',api(async(req,res)=>res.json(patterns.status())));
  app.get('/api/releases',api(async(req,res)=>res.json(await releaseStatus())));
  app.get('/api/me',(req,res)=>res.json(req.user));
  for(const action of ['logout','revoke'])app.post('/api/'+action,api(async(req,res)=>{await services.identity.call(action,{token:token(req)});research.forget(token(req),req.user.username,action==='revoke');res.clearCookie('desk_sid',{path:'/',sameSite:'strict',httpOnly:true});res.json({ok:true});}));
@@ -59,6 +63,7 @@ function gateway(services,mode){
   const d=await require('./equity-research.cjs').equity(symbol,services);
   return {symbol:d.symbol,name:d.name,asOf:d.asOf,metrics:d.metrics,financials:d.financials.slice(-5),sources:d.sources};
  }
+ app.post('/api/ai/search',api(async(req,res)=>res.json(await research.resolveSearch(token(req),req.body.kind,req.body.query,directory.find))));
  app.post('/api/ai/explain',api(async(req,res)=>res.json(await research.explain(token(req),req.body.topic,req.body.symbol,instrumentEvidence))));
  app.get('/api/research/opening',api(async(req,res)=>res.json(await openingDigest())));
  app.get('/api/research/news',api(async(req,res)=>res.json(await require('./research-news.cjs').headlines())));
@@ -75,8 +80,22 @@ function gateway(services,mode){
  }));
  app.get('/api/research/shortlist',api(async(req,res)=>res.json(await require('./equity-research.cjs').shortlist(services))));
  app.get('/api/book',api(async(req,res)=>res.json(await services.notebook.call('list',{owner:req.user.username}))));
- for(const action of ['save','remove','preference'])app.post('/api/book/'+action,api(async(req,res)=>res.json(await services.notebook.call(action,{...req.body,owner:req.user.username}))));
- for(const action of ['stock','fund','search'])app.get('/api/'+action,api(async(req,res)=>res.json(await services.feeds.call(action,{symbol:req.query.symbol,q:req.query.q}))));
+ for(const action of ['save','remove','preference'])app.post('/api/book/'+action,api(async(req,res)=>{
+  if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
+  res.json(await services.notebook.call(action,{...req.body,owner:req.user.username}));
+ }));
+ app.get('/api/stock',api(async(req,res)=>{
+  const symbol=String(req.query.symbol||'').toUpperCase();
+  if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(symbol))return res.status(400).json({error:'Invalid NSE ticker.'});
+  const bars=patterns.bars(symbol);
+  const row=await services.feeds.call('stock',{symbol}).catch(e=>{if(!bars.length)throw e;return null;});
+  if(!row){const close=bars.at(-1);return res.json({symbol,name:directory.find({kind:'stock',codes:symbol}).items[0]?.name||symbol,
+    history:bars,price:close.close,asOf:close.date,delivery:'Saved NSE daily bars',source:'NSE daily reports',url:'https://www.nseindia.com/all-reports'});}
+  const joined=new Map(row.history.map(r=>[r.date,r]));
+  for(const bar of bars)if(!Number.isFinite(joined.get(bar.date)?.open))joined.set(bar.date,bar);
+  res.json({...row,history:[...joined.values()].sort((a,b)=>a.date.localeCompare(b.date))});
+ }));
+ for(const action of ['fund','search'])app.get('/api/'+action,api(async(req,res)=>res.json(await services.feeds.call(action,{symbol:req.query.symbol,q:req.query.q}))));
  app.get('/scorer/',(req,res)=>{
   const html=fs.readFileSync(path.join(legacy,'stock-scorer.html'),'utf8').replace("fetch(path,options)","fetch('/scorer'+path,options)").replaceAll("'stock-research-v1'","'desk-"+req.user.username+"-stock-research-v1'").replaceAll("'stock-recent'","'desk-"+req.user.username+"-stock-recent'").replaceAll('localStorage','sessionStorage');
   const view = req.query.view === 'desk' ? 'desk-embed' : 'lab-standalone';

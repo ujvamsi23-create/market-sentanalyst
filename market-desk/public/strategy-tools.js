@@ -66,7 +66,7 @@
         'Reserve the full strike value and write a monthly put at a price where you would buy the shares. A fall below the effective acquisition price creates a loss.'),
       h('p', {className:'muted'}, 'Illustrative inputs. Copy the expiry, lot and premium from the listed single-stock contract.'),
       h('div', {className:'gridform'},
-        field('NSE underlying',v.symbol,x=>setField('symbol',x.toUpperCase()),{type:'text',maxLength:32,placeholder:'e.g. INFY',autoComplete:'off'}),
+        h(InstrumentPicker,{label:'NSE underlying',value:v.symbol,onChange:x=>setField('symbol',x.toUpperCase()),onPick:r=>setField('symbol',r.code)}),
         field('Listed monthly expiry',v.expiry,x=>setField('expiry',x),{type:'date',min:todayIST()}),
         field('Current stock price (₹)',v.spot,x=>setField('spot',x)),
         field('Strike per share (₹)',v.strike,x=>setField('strike',x)),

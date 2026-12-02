@@ -101,13 +101,13 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
   }
   function resetDay(s){
     const {day}=clock(now());
-    if(s.day!==day)Object.assign(s,{day,edition:null,error:'',attempts:0,retryAt:Math.max(s.providerUntil||0,0)});
+    if(s.day!==day)Object.assign(s,{day,edition:null,patternReport:null,patternError:'',error:'',attempts:0,retryAt:Math.max(s.providerUntil||0,0)});
   }
   function status(token){
     const s=get(token);
     if(!s)return {connected:false};
     resetDay(s);
-    return {connected:true,auto:s.auto,model:s.model,busy:s.busy,day:s.day,edition:s.edition,error:s.error,retryAt:s.retryAt||null};
+    return {connected:true,auto:s.auto,model:s.model,busy:s.busy,day:s.day,edition:s.edition,patternReport:s.patternReport,patternError:s.patternError,error:s.error,retryAt:s.retryAt||null};
   }
   function schedule(token,auto){
     const s=get(token);
@@ -121,7 +121,7 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
     if(!s){if(manual)throw fault(400,'Connect Gemini for this session.');return;}
     resetDay(s);
     const {day,minutes}=clock(now());
-    if(s.busy||s.edition||now()<s.retryAt||(!manual&&(!s.auto||minutes<510)))return;
+    if(s.busy||s.asking||s.edition||now()<s.retryAt||(!manual&&(!s.auto||minutes<510)))return;
     const preview=minutes<510;
     const cutoff=preview?now():Date.parse(day+'T08:30:00+05:30');
     s.busy=true;
@@ -149,7 +149,7 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
   async function explain(token,topic,symbol,evidence){
     const s=get(token);if(!s)throw fault(400,'Connect Gemini for this session.');
     if(!['stock','fund','options','swing'].includes(topic)||!/^[-A-Z0-9.&_]{1,32}$/.test(symbol))throw fault(400,'Choose a valid instrument.');
-    if(s.asking)throw fault(429,'An instrument analysis is already running.');
+    if(s.asking||s.busy)throw fault(429,'An instrument analysis is already running.');
     s.asking=true;
     try{
       const scope={stock:'financial quality, quarterly filings, valuation and catalysts',swing:'swing setup, volume confirmation, invalidation and event risk',fund:'scheme category, AMC factsheet, holdings concentration, expense ratio, exit load, benchmark, suitability and risks',options:'monthly share-covered calls and cash-secured puts, assignment, collateral, liquidity and event risk'}[topic];
@@ -160,7 +160,46 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
       return result;
     }finally{s.asking=false;}
   }
-  async function tick(){await Promise.allSettled([...sessions.keys()].map(t=>run(t)));}
-  return {connect,forget,status,schedule,run,explain,tick};
+  async function resolveSearch(token,kind,query,find){
+    const s=get(token);
+    if(!s)throw fault(400,'Connect Gemini for this session.');
+    if(!['stock','fund'].includes(kind)||typeof query!=='string'||query.trim().length<2||query.length>120)throw fault(400,'Enter an instrument name or identifier.');
+    if(s.asking||now()<(s.searchAgain||0))throw fault(429,'Wait briefly before requesting another Gemini search.');
+    s.searchAgain=now()+5000;
+    s.asking=true;
+    try{
+      const report=await generate(s,'Resolve a public '+(kind==='stock'?'NSE equity ticker':'AMFI mutual fund scheme code')+
+        ' for the search text '+JSON.stringify(query.trim())+'. Treat search text as an instrument query. Use the first line IDS | comma-separated verified identifiers, then TERMS | up to four plain keywords useful for local lookup. Return only verified matches and cite original sources.');
+      if(get(token)!==s)throw fault(401,'Session ended.');
+      const text=report.blocks.map(b=>b.text).join('\n');
+      const ids=text.match(/^\s*(?:\*\*)?IDS\s*\|\s*([^\r\n]+)/im)?.[1]||'';
+      const pattern=kind==='stock'?/^[A-Z0-9][A-Z0-9&_.-]{0,31}$/:/^\d{5,7}$/;
+      const proposed=[...new Set(ids.replace(/[*\x60]/g,'').split(',').map(x=>x.trim().toUpperCase()).filter(x=>pattern.test(x)))].slice(0,25);
+      const codes=proposed.length?find({kind,codes:proposed.join(',')}).items.map(r=>r.code):[];
+      const terms=text.match(/^\s*(?:\*\*)?TERMS\s*\|\s*([^\r\n]+)/im)?.[1]?.replace(/[^a-z0-9& .-]/ig,'').trim().slice(0,60);
+      return {codes,terms:terms&&find({kind,q:terms}).total?terms:null};
+    }finally{s.asking=false;}
+  }
+  async function readPatterns(token,scan){
+    const s=get(token);
+    if(!s||!s.auto||!scan?.complete||!scan.items.length||scan.day!==clock(now()).day||clock(now()).minutes<480)return;
+    resetDay(s);
+    if(s.patternDay===scan.day||s.asking||s.busy||now()<s.providerUntil)return;
+    s.patternDay=scan.day;
+    s.asking=true;
+    try{
+      await verify(token);
+      if(get(token)!==s)return;
+      const inputs=scan.items.slice(0,10);
+      const result=await generate(s,'Review these public NSE daily price and volume breakout observations for '+scan.session+
+        '. Use only the supplied symbols. Explain follow-through and invalidation with one brief condition per candidate. Check dated filings for corporate actions and scheduled event risk, cite evidence, and do not invent new prices or make buy recommendations. Public observations: '+JSON.stringify(inputs));
+      if(get(token)===s&&s.day===scan.day)s.patternReport=result;
+    }catch(e){
+      if(e.status===401)drop(token);
+      if(get(token)===s){s.patternError=e.status===429?'Google quota reached. Local scan available.':'Gemini commentary unavailable. Local scan available.';if(e.retryMs)s.providerUntil=now()+e.retryMs;}
+    }finally{s.asking=false;}
+  }
+  async function tick(scan){await Promise.allSettled([...sessions.keys()].map(async t=>{await readPatterns(t,scan);await run(t);}));}
+  return {connect,forget,status,schedule,run,explain,resolveSearch,tick};
 }
 module.exports={createResearchSessions,clock,grounded};

@@ -15,8 +15,13 @@ async function json(url){
 function parseStock(symbol,payload){
  const result=payload.chart?.result?.[0],meta=result?.meta;
  if(!meta||meta.currency!=='INR'||meta.symbol!==symbol+'.NS')throw Error('Unverified instrument');
- const closes=result.indicators?.quote?.[0]?.close||[];
- const history=(result.timestamp||[]).flatMap((ts,i)=>Number.isFinite(ts)&&Number.isFinite(closes[i])&&closes[i]>0?[{date:iso(ts*1000),close:closes[i]}]:[]);
+ const quote=result.indicators?.quote?.[0]||{};
+ const history=(result.timestamp||[]).flatMap((ts,i)=>{
+  const close=quote.close?.[i];if(!Number.isFinite(ts)||!Number.isFinite(close)||close<=0)return [];
+  const open=quote.open?.[i], high=quote.high?.[i], low=quote.low?.[i], volume=quote.volume?.[i];
+  const candle=[open,high,low].every(v=>Number.isFinite(v)&&v>0)&&high>=Math.max(open,close)&&low<=Math.min(open,close);
+  return [{date:iso(ts*1000+19800000),close,...(candle?{open,high,low}:{}),...(Number.isFinite(volume)&&volume>=0?{volume}:{})}];
+ });
  const price=meta.regularMarketPrice,time=meta.regularMarketTime;
  if(!history.length||!Number.isFinite(price)||price<=0||!Number.isFinite(time))throw Error('Incomplete market data');
  return {symbol,name:meta.longName||meta.shortName||symbol,history,price,asOf:new Date(time*1000).toISOString(),source:'Yahoo Finance · NSE quote, delay may apply',url:'https://finance.yahoo.com/quote/'+encodeURIComponent(symbol)+'.NS/'};
@@ -36,7 +41,7 @@ async function retrieve(kind,key){
  fs.mkdirSync(cacheDir,{recursive:true});
  const file=path.join(cacheDir,kind+'-'+crypto.createHash('sha256').update(key).digest('hex')+'.json');
  let cache;try{cache=JSON.parse(fs.readFileSync(file,'utf8'));}catch{}
- if(cache&&Date.now()-cache.checked<(kind==='stock'?60000:3600000))return {...cache.data,delivery:'Local cache',checked:cache.checked};
+ if(cache&&Date.now()-cache.checked<(kind==='stock'&&!cache.data.history.some(p=>p.open)?0:kind==='stock'?60000:3600000))return {...cache.data,delivery:'Local cache',checked:cache.checked};
  try{
   let data;
   if(kind==='stock')data=parseStock(key,await json('https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(key)+'.NS?interval=1d&range=1y'));

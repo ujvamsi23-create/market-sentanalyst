@@ -39,7 +39,45 @@ node tools/release.cjs
 
 Press **Ctrl+C** in the server window to stop. You can also double-click **Start-Desk.cmd** in the clone. If port 5173 is already in use, set `$env:DESK_PORT = '5174'` before launching and open the printed address.
 
-### macOS or Linux with prerequisites installed
+### macOS from a fresh installation
+
+On a Homebrew-supported Mac, open Terminal and run the following. Wait for Apple's Command Line Tools installer to finish before installing Homebrew. [Official Homebrew instructions](https://brew.sh/)
+
+```bash
+xcode-select --install
+```
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+Use macOS's default zsh shell. The commands select the Homebrew path for Apple Silicon or Intel and configure the tools for future launches.
+
+```bash
+if [ -x /opt/homebrew/bin/brew ]; then
+  BREW=/opt/homebrew/bin/brew
+else
+  BREW=/usr/local/bin/brew
+fi
+printf '\neval "$(%s shellenv)"\n' "$BREW" >> "$HOME/.zprofile"
+eval "$("$BREW" shellenv)"
+brew install git node@22 python@3.13
+printf '\nexport PATH="%s/bin:$PATH"\nexport DESK_PYTHON="%s/bin/python3.13"\n' "$(brew --prefix node@22)" "$(brew --prefix python@3.13)" >> "$HOME/.zprofile"
+source "$HOME/.zprofile"
+```
+
+```bash
+cd "$HOME" && git clone https://github.com/ujvamsi23-create/market-sentanalyst.git && cd market-sentanalyst && node tools/release.cjs
+```
+
+Keep Terminal open and visit [Parallax on this Mac](http://127.0.0.1:5173/). Choose **Create a local account**. Press **Control+C** to stop the desk. On subsequent launches, pull the latest version and start again.
+
+```bash
+cd "$HOME/market-sentanalyst" && git pull --ff-only origin main && node tools/release.cjs
+```
+
+
+### Linux with prerequisites installed
 
 Install Git, Node.js 22.13+ with npm, Python 3.10+ and Python venv support, then run:
 
@@ -64,6 +102,7 @@ If Docker is unavailable, install MongoDB Community Server locally and run `node
 | Fund explorer | Search by scheme name or AMFI code. View published daily NAVs and the chart for the selected scheme. |
 | Swing desk | Review the price history, simple moving averages and RSI. Enter your capital, entry and stop to calculate a position size. |
 | Payoff studio | Enter premiums, strikes and lot size. Explore the expiry payoff graph, break-even prices and scenario table. |
+| Watchlist | Save equities and funds to your private account. The list is encrypted on this device and survives sign-out and restarts. |
 | Field notes and System console | Save research, choose a home section, inspect sign-ins or revoke sessions. |
 
 Price and NAV charts use dated provider observations. Each instrument identifies the source and whether it came from an online response, cache or saved snapshot. Equity data can be delayed. NAVs are published daily. The options graph uses the positions and premiums you enter.
@@ -73,6 +112,10 @@ Price and NAV charts use dated provider observations. Each instrument identifies
 Open **Morning wire** in the left navigation for Nifty 50 and Bank Nifty histories, dated news and the large-cap swing screen. **Connect Gemini** opens a private key dialog. Each person uses their own [Google AI Studio project](https://aistudio.google.com/apikey). The desk collects public news at 08:00 IST. At 08:30 a connected session with daily updates enabled requests one grounded Gemini edition covering the catalyst, sector impact and a condition to watch. Quota errors show the local digest and defer retries. The chart compares benchmark returns across shared trading dates. Select a topic in the coverage chart to read its sources. Instrument research is requested separately. Google applies its own service terms and quotas.
 
 The loopback server holds the Gemini key and briefing in memory for the current login. Logout, session expiry, disconnect and server restart clear the connection. Sign out all sessions clears that account's connections. The server must be awake and the session valid at 08:00 and 08:30 Asia/Kolkata. A later start catches up using the scheduled information cutoff and labels the actual generation time. The app requires source citations for Gemini output. **Use my Gemini account in another tab** provides a copyable research question for a separate Google login.
+
+Instrument search matches company names, tickers, fund names and AMFI codes. Funds can be filtered by fund house, category, plan and payout option. **Search with Gemini** sends the entered instrument query to Google and resolves its suggested identifiers against the local catalog. Watchlist search and edits use the local desk only.
+
+Every stock chart uses dated closing prices, SMA 20/50, Wilder RSI and an optional least-squares trend fit. Candles and volume use provider observations when available. At 08:00 IST the desk checks the public NSE archive for 20-session closing breakouts and relative volume. The highlight list applies the large-cap and fundamental checks. A connected daily Gemini session can add one cited review to the highlight list. The scan uses public market data and runs while the server is awake or catches up on launch.
 
 Stock profiles show dated financial statements and quality checks. The swing screen applies the AMFI large-cap classification and ranks up to ten qualifying nonfinancial companies using fundamental and price-history gates. Exchange holidays or incomplete data can reduce coverage. The fund explorer shows dated NAV performance and risk, with disclosed holdings and fees where available. **Payoff studio** includes monthly share-covered calls and cash-secured puts. Open **More tools → Scenario calculator** to compare investments and amortizing loans.
 

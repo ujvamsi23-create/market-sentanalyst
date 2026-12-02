@@ -1,6 +1,6 @@
 'use strict';
 const h=React.createElement,{useState:state,useEffect:effect,useRef:ref}=React;
-const tabs=['Morning','Stocks','Scorer','Funds','Swing','Options','Notebook','Account'];
+const tabs=['Morning','Stocks','Scorer','Funds','Swing','Options','Watchlist','Notebook','Account'];
 
 const sections = {
   Morning:['Morning wire','Market intelligence','The overnight news, benchmark moves and swing setups to review before the opening bell.'],
@@ -10,6 +10,7 @@ const sections = {
   Funds: ['Fund explorer', 'Mutual funds', 'Find a scheme by name or AMFI code and explore its published NAV history.'],
   Swing: ['Swing desk', 'Technical research', 'Inspect daily indicators and size a position against your stop.'],
   Options: ['Payoff studio', 'Derivatives', 'Build up to four legs and explore the gross payoff across expiry prices.'],
+  Watchlist: ['Watchlist','Private notebook','Your saved equities and funds on this computer.'],
   Notebook: ['Field notes', 'Research journal', 'Keep your watchlist, trade theses and observations together.'],
   Account: ['System console', 'Account', 'Review your sign-ins, desk preferences, services and running release.']
 };
@@ -18,6 +19,7 @@ const iconPaths = {
   Stocks:'M3 18h18M5 15l5-6 4 3 6-8', Scorer:'M3 17l4-1 3-12 4 16 3-10 4-2',
   Funds:'M4 8l8-5 8 5v2H4zM6 12v6m6-6v6m6-6v6M3 21h18',
   Swing:'M5 4v15m7-17v15m7-11v15M3 8h4v6H3zM10 5h4v6h-4zM17 12h4v5h-4z',
+  Watchlist:'m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z',
   Options:'M3 20h18M4 16h5l7-10h4',Notebook:'M5 4h14v16H5zM3 8h4m-4 4h4m-4 4h4m3-7h6m-6 4h5',
   Account:'M4 5h16v13H4zM7 9l2 2-2 2m4 0h4M9 21h6', user:'M15.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M5 20v-2a7 5 0 0 1 14 0v2',
   lock:'M6 10h12v10H6zM8 10V7a4 4 0 0 1 8 0v3'
@@ -43,8 +45,8 @@ const fmt=x=>x==null?'—':Number.isFinite(x)?new Intl.NumberFormat('en-IN',{max
 const navFmt=x=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:5}).format(x);
 const when=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST':'First sign-in';
 const dateLabel=x=>x?.includes('T')?when(x):x;
-async function api(url,body){
- const res=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function api(url,body,owner){
+ const res=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...(owner?{'X-Desk-User':owner}:{})},body:JSON.stringify(body)});
  const data=await res.json();if(!res.ok){if(res.status===401&&!['/api/login','/api/register','/api/me'].includes(url))window.dispatchEvent(new Event('desk-signout'));throw Error(data.error||'Request failed.');}return data;
 }
 const button=(label,onClick,cls='ghost',extra={})=>h('button',{type:'button',className:cls,onClick,...extra},label);
@@ -73,21 +75,22 @@ function Sizes(){
  const plan=DeskMath.position(+c,+r,+e,+s);
  return card('Position size',h('p',{className:'muted'},'Long cash equity, whole shares. Gaps and trading costs can increase the realised loss.'),h('div',{className:'gridform'},input('Capital (₹)',c,C,{type:'number'}),input('Risk per trade (%)',r,R,{type:'number',step:'any'}),input('Planned entry (₹)',e,E,{type:'number',step:'any'}),input('Stop price (₹)',s,S,{type:'number',step:'any'})),plan?h('div',{className:'stats'},stat('Shares',fmt(plan.qty)),stat('Risk at stop','₹'+fmt(plan.risk)),stat('Capital used','₹'+fmt(plan.cost))):msg('Enter positive amounts, a risk of up to 100% and a stop below entry.'));
 }
-function Market({fund=false,swing=false,watch,initialSymbol='TCS'}){
- const info=useLoad(fund?'fund':'stock',fund?'119018':initialSymbol),{data}=info;
- const [term,T]=state(''),[results,S]=state(null),[busy,B]=state(false),[warning,W]=state(''),[note,N]=state(''),[auto,A]=state(false);
+function Market({fund=false,swing=false,watch,entries=[],initialSymbol}){
+ const info=useLoad(fund?'fund':'stock',initialSymbol||(fund?'119018':'TCS')),{data}=info;
+ const [note,N]=state(''),[auto,A]=state(false);
  effect(()=>{
   if(!auto||!data||info.query.trim().toUpperCase()!==data.symbol)return;
   const id=setInterval(()=>{if(!document.hidden)info.load(data.symbol);},fund?3600000:60000);
   return ()=>clearInterval(id);
  },[auto,data,info.query,fund]);
- const searchID=ref(0);
- async function search(e){e.preventDefault();const id=++searchID.current;B(true);W('');S(null);try{const x=await api('/api/search?q='+encodeURIComponent(term));if(id===searchID.current)S(x);}catch(x){if(id===searchID.current)W(x.message);}finally{if(id===searchID.current)B(false);}}
  const shortcuts=fund?['119018','118955']:['TCS','INFY','HCLTECH','TECHM','WIPRO'];
  const stats=data?DeskMath.metrics(data.history):null;
- return h(React.Fragment,null,!fund&&h(Research.Indices),fund?card('Find a scheme',h('form',{className:'row',onSubmit:search},input('Scheme name',term,T,{placeholder:'e.g. HDFC Flexi Cap',minLength:2,required:true}),submit('Search',busy)),msg(warning),results?h('div',null,h('small',null,results.delivery),results.items.length?results.items.map(x=>h('div',{key:x.code,className:'entry'},button(x.name+' · '+x.code,()=>{info.load(x.code);N('');},'pill'))):h('p',null,'No matching schemes in this result.')):null):null,
- h('div',{className:'grid'},card(fund?'Scheme NAV':'NSE equity',h('form',{className:'row',onSubmit:e=>{e.preventDefault();N('');info.load();}},input(fund?'AMFI scheme code':'Ticker symbol',info.query,info.Q,{required:true,placeholder:fund?'119018':'TCS'}),submit('Refresh',info.busy)),h('label',{className:'check'},h('input',{type:'checkbox',checked:auto,onChange:e=>A(e.target.checked)}),fund?'Refresh hourly while open':'Refresh every minute while open'),h('div',{className:'tools'},shortcuts.map(x=>h('button',{className:'pill',key:x,onClick:()=>{info.load(x);N('');}},x))),msg(info.error),
- data?h('div',null,h('h3',null,data.name),h('div',{className:'stats'},stat(fund?'NAV per unit':'Price','₹'+(fund?navFmt(data.price):fmt(data.price))),stat('Daily change',stats.change==null?'—':fmt(stats.change)+'%')),h('p',null,h('strong',null,data.delivery),' · ',dateLabel(data.asOf)),h('p',{className:'muted'},h('a',{href:data.url,target:'_blank',rel:'noreferrer'},data.source)),h(DeskCharts.PriceHistory,{key:data.symbol,rows:data.history,fund}),h('details',null,h('summary',null,'Latest observations'),table(['Date','₹ per '+(fund?'unit':'share')],data.history.slice(-10).reverse().map(x=>[x.date,fund?navFmt(x.close):fmt(x.close)]))),h('div',{className:'tools'},button('Save to watchlist',async()=>{try{await watch(data.symbol,data.name);N('Saved to your watchlist.');}catch(x){N(x.message);}})),msg(note)):null),
+ return h(React.Fragment,null,!fund&&h(Research.Indices),
+ h('div',{className:'grid'},card(fund?'Scheme NAV':'NSE equity',
+ h(InstrumentPicker,{key:fund?'fund':'stock',kind:fund?'fund':'stock',label:fund?'Find a mutual fund':'Find an equity',filters:fund,value:info.query,onChange:info.Q,onPick:r=>{N('');info.load(r.code);}}),
+ h('div',{className:'tools'},button('Refresh quote',()=>info.load(info.requested),'pill',{disabled:info.busy})),
+ h('label',{className:'check'},h('input',{type:'checkbox',checked:auto,onChange:e=>A(e.target.checked)}),fund?'Refresh hourly while open':'Refresh every minute while open'),h('div',{className:'tools'},shortcuts.map(x=>h('button',{className:'pill',key:x,onClick:()=>{info.load(x);N('');}},x))),msg(info.error),
+ data?h('div',null,h('h3',null,data.name),h('div',{className:'stats'},stat(fund?'NAV per unit':'Price','₹'+(fund?navFmt(data.price):fmt(data.price))),stat('Daily change',stats.change==null?'—':fmt(stats.change)+'%')),h('p',null,h('strong',null,data.delivery),' · ',dateLabel(data.asOf)),h('p',{className:'muted'},h('a',{href:data.url,target:'_blank',rel:'noreferrer'},data.source)),h(fund?DeskCharts.PriceHistory:EquityChart.Chart,{key:data.symbol,rows:data.history,fund}),h('details',null,h('summary',null,'Latest observations'),table(['Date','₹ per '+(fund?'unit':'share')],data.history.slice(-10).reverse().map(x=>[x.date,fund?navFmt(x.close):fmt(x.close)]))),h('div',{className:'tools'},button(entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)?'Saved to watchlist':'Add to watchlist',async()=>{try{await watch(data.symbol,data.name,fund?'fund':'stock');N('Saved on this device.');}catch(x){N(x.message);}},'pill',{disabled:entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)})),msg(note)):null),
  swing?card('Trend indicators',h('p',{className:'muted'},'Calculated from available, unadjusted daily closes. Corporate actions can distort comparisons.'),stats?h('div',null,h('div',{className:'stats'},stat('20-session SMA',fmt(stats.sma20)),stat('50-session SMA',fmt(stats.sma50)),stat('14-session RSI',fmt(stats.rsi))),h('p',null,'Observations: '+data.history.length+' · Last dated close: '+data.history.at(-1).date)):msg(info.busy?'Loading history…':'Price history unavailable.')):null),
  h(Research.Profile,{key:info.requested,symbol:info.requested,fund,swing}),swing?h(Sizes):null);
 }
@@ -98,10 +101,19 @@ function Options(){
  return h(React.Fragment,null,card('Expiry scenario',h('p',{className:'muted'},'Enter your own premiums and verified contract lot size. Results show gross expiry P&L in rupees. Fees, taxes, early exits and margin are excluded.'),h('div',{className:'row'},input('Reference spot (₹)',spot,U,{type:'number',min:0,step:'any'}),input('Units per lot',lot,L,{type:'number',min:1})),legs.map((l,i)=>h('div',{className:'leg',key:i},select('Option',l.type,v=>change(i,'type',v),['call','put']),select('Side',l.side,v=>change(i,'side',v),['buy','sell']),...['strike','premium','qty'].map((key,j)=>h('label',{key},['Strike','Premium per unit','Lots'][j],h('input',{type:'number',step:key==='qty'?1:'any',value:l[key],onChange:e=>change(i,key,e.target.value)}))),button('Remove',()=>A(legs.filter((_,j)=>j!==i)),'ghost',{disabled:legs.length===1}))),button('Add leg',()=>A([...legs,{...legs[0]}]),'ghost',{disabled:legs.length>=4})),
  computed?h('div',{className:'grid'},card('Payoff limits',h('div',{className:'stats'},stat('Maximum profit',fmt(Math.max(0,computed.best))),stat('Maximum loss',fmt(Math.max(0,-computed.worst)))),h('p',null,'Break-even spot (₹): '+(computed.roots.map(fmt).join(', ')||'None')),computed.flatZero?h('p',null,'The payoff is zero across a range of spots.'):null),card('Spot at expiry',h(DeskCharts.Payoff,{rows:computed.chart}),table(['Underlying (₹)','Gross P&L (₹)'],computed.levels.map(r=>[fmt(r.spot),h('strong',{className:r.pnl<0?'negative':'positive'},fmt(r.pnl))])))):msg('Check the strike, lot size, quantities and premiums.'));
 }
+function Watchlist({book,update,inspect}){
+ const [kind,K]=state('stock'),[error,E]=state(''),[busy,B]=state(false);
+ const rows=book.entries.filter(e=>e.kind==='Watchlist');
+ async function act(fn){B(true);E('');try{await fn();}catch(e){E(e.message);}finally{B(false);}}
+ return card('My watchlist',h('div',{className:'tools'},['stock','fund'].map(k=>button(k==='stock'?'Equities':'Funds',()=>K(k),'pill',{key:k,'aria-pressed':kind===k}))),
+ h(InstrumentPicker,{key:kind,kind,label:'Find an instrument to add',filters:kind==='fund',privateSearch:true,onPick:r=>act(()=>update('save',{kind:'Watchlist',symbol:r.code,note:r.name,instrument:r.kind}))}),
+ msg(error),h('small',{className:'muted'},rows.length+' saved · private to this account on this device'),
+ rows.length?table(['Instrument','Symbol / code','Actions'],rows.map(r=>[r.note||r.symbol,r.symbol,h('div',{className:'tools'},button('Open',()=>inspect(r.symbol,r.instrument||(/^\\d{5,7}$/.test(r.symbol)?'fund':'stock')),'pill'),button('Remove',()=>act(()=>update('remove',{id:r.id})),'pill',{disabled:busy}))])):h('p',null,'Select a search result to add your first instrument.'));
+}
 function Notebook({book,update}){
  const [kind,K]=state('Watchlist'),[symbol,S]=state(''),[note,N]=state(''),[err,E]=state(''),[busy,B]=state(false);
  async function run(fn){B(true);E('');try{await fn();}catch(x){E(x.message);}finally{B(false);}}
- return h('div',{className:'grid'},card('New entry',h('form',{onSubmit:e=>{e.preventDefault();run(async()=>{await update('save',{kind,symbol:symbol.trim().toUpperCase(),note});S('');N('');});}},select('Entry type',kind,K,['Watchlist','Journal']),input('Symbol or scheme code',symbol,S,{required:true,maxLength:32}),h('label',null,'Trade thesis or note',h('textarea',{value:note,maxLength:3000,onChange:e=>N(e.target.value)})),h('div',{className:'tools'},submit('Save entry',busy))),msg(err)),card('Saved entries · '+book.entries.length,book.entries.length?book.entries.map(x=>h('article',{className:'entry',key:x.id},h('small',null,x.kind+' · '+when(x.when)),h('h3',null,x.symbol),h('p',null,x.note),button('Remove entry',()=>run(()=>update('remove',{id:x.id})),'pill',{disabled:busy}))):h('p',{className:'muted'},'Your saved symbols and journal entries appear here.')));
+ return h('div',{className:'grid'},card('New entry',h('form',{onSubmit:e=>{e.preventDefault();run(async()=>{await update('save',{kind,symbol:symbol.trim().toUpperCase(),note});S('');N('');});}},select('Entry type',kind,K,['Watchlist','Journal']),h(InstrumentPicker,{label:'Symbol or scheme code',value:symbol,kind:/^\d/.test(symbol)?'fund':'stock',onChange:S,privateSearch:true,onPick:r=>S(r.code)}),h('label',null,'Trade thesis or note',h('textarea',{value:note,maxLength:3000,onChange:e=>N(e.target.value)})),h('div',{className:'tools'},submit('Save entry',busy))),msg(err)),card('Saved entries · '+book.entries.length,book.entries.length?book.entries.map(x=>h('article',{className:'entry',key:x.id},h('small',null,x.kind+' · '+when(x.when)),h('h3',null,x.symbol),h('p',null,x.note),button('Remove entry',()=>run(()=>update('remove',{id:x.id})),'pill',{disabled:busy}))):h('p',{className:'muted'},'Your saved symbols and journal entries appear here.')));
 }
 function Account({user,book,update,onExit}){
  const [health,H]=state(null),[err,E]=state('');effect(()=>{fetch('/health').then(r=>r.json()).then(H).catch(()=>E('Health check unavailable.'));},[]);
@@ -131,14 +143,15 @@ function ScorerSection(){
     h('iframe',{ref:frame,title:'Parallax scoring instruments',src:'/scorer/?view=desk#growth',className:'lab-frame',onLoad:fit}),
     h('div',{className:'lab-links'},h('a',{href:standalone,target:'_blank',rel:'noopener'},'Open lab in a new tab'),h('a',{href:'/scorer/rulebook.md',target:'_blank',rel:'noopener'},'Read methodology')));
 }
-const sectionPaths={Morning:'morning-wire',Calculator:'calculator',Stocks:'equity-tape',Scorer:'signal-lab',Funds:'fund-explorer',Swing:'swing-desk',Options:'payoff-studio',Notebook:'field-notes',Account:'system-console'};
+const sectionPaths={Watchlist:'watchlist',Morning:'morning-wire',Calculator:'calculator',Stocks:'equity-tape',Scorer:'signal-lab',Funds:'fund-explorer',Swing:'swing-desk',Options:'payoff-studio',Notebook:'field-notes',Account:'system-console'};
 function sectionFromAddress(){
   return Object.keys(sectionPaths).find(name=>'#'+sectionPaths[name]===window.location.hash);
 }
 function App(){
- const [ticker,setTicker]=state('TCS');
+ const [ticker,setTicker]=state('TCS'),[scheme,setScheme]=state('119018');
  const [user,U]=state(null),[ready,R]=state(false),[tab,T]=state('Stocks'),[book,B]=state(null),[error,E]=state('');
- function out(){setTicker('TCS');U(null);B(null);E('');T('Stocks');}
+ const identity=ref(user);identity.current=user;
+ function out(){identity.current=null;setTicker('TCS');setScheme('119018');U(null);B(null);E('');T('Stocks');}
  effect(()=>{api('/api/me').then(U).catch(x=>{if(!/sign in|session expired/i.test(x.message))E(x.message);}).finally(()=>R(true));window.addEventListener('desk-signout',out);return ()=>window.removeEventListener('desk-signout',out);},[]);
  effect(()=>{let active=true;if(user){api('/api/book').then(b=>{if(active){B(b);T(sectionFromAddress()||b.home);E('');}}).catch(x=>{if(active)E(x.message);});}return ()=>{active=false;};},[user]);
  effect(()=>{
@@ -152,16 +165,18 @@ function App(){
    T(name);
    window.scrollTo(0,0);
  }
- async function update(action,body){const updated=await api('/api/book/'+action,body);B(updated);return updated;}
+ async function update(action,body){const updated=await api('/api/book/'+action,body,user.username);if(identity.current===user)B(old=>!old||updated.revision>=old.revision?updated:old);return updated;}
  async function onExit(action){await api('/api/'+action,{});out();}
- const watch=(symbol,note)=>update('save',{kind:'Watchlist',symbol,note});
+ const watch=(symbol,note,instrument)=>update('save',{kind:'Watchlist',symbol,note,instrument});
 
  const view=sections[tab]||sections.Stocks;
- const shortlist=()=>h(Research.Shortlist,{inspect:s=>{setTicker(s);openSection('Stocks');}});
+ const inspect=s=>{setTicker(s);openSection('Stocks');};
+ const shortlist=()=>h(Research.Shortlist,{inspect});
  const screens={
-   Morning:()=>h(React.Fragment,null,h(Research.Morning),shortlist()), Calculator:()=>h(StrategyTools.Calculator),
-   Stocks:()=>h(Market,{key:'equity',watch,initialSymbol:ticker}), Funds:()=>h(Market,{key:'fund',fund:true,watch}),
-   Swing:()=>h(React.Fragment,null,shortlist(),h(Market,{key:'swing',swing:true,watch,initialSymbol:ticker})), Options:()=>h(React.Fragment,null,h(StrategyTools.Monthlies),h(Research.OptionsResearch),h(Options)), Scorer:()=>h(ScorerSection),
+   Morning:()=>h(React.Fragment,null,h(Research.Morning),h(Research.Patterns,{inspect}),shortlist()), Calculator:()=>h(StrategyTools.Calculator),
+   Stocks:()=>h(Market,{key:'equity',watch,entries:book.entries,initialSymbol:ticker}), Funds:()=>h(Market,{key:'fund',fund:true,watch,entries:book.entries,initialSymbol:scheme}),
+   Swing:()=>h(React.Fragment,null,h(Research.Patterns,{inspect}),shortlist(),h(Market,{key:'swing',swing:true,watch,entries:book.entries,initialSymbol:ticker})), Options:()=>h(React.Fragment,null,h(StrategyTools.Monthlies),h(Research.OptionsResearch),h(Options)), Scorer:()=>h(ScorerSection),
+   Watchlist:()=>h(Watchlist,{book,update,inspect:(s,k)=>{if(k==='fund'){setScheme(s);openSection('Funds');}else{setTicker(s);openSection('Stocks');}}}),
    Notebook:()=>h(Notebook,{book,update}), Account:()=>h(Account,{user,book,update,onExit})
  };
  let body;

@@ -85,3 +85,17 @@ test('morning feed snapshots both cutoffs, counts unique sources per topic and a
   assert.deepEqual(cutoffs,[day,day+1800000]);assert.equal(final.total,2);assert.deepEqual(final.sections.map(s=>s.items.length),[1,1]);
   now+=86400000;await morning.tick();assert.deepEqual(cutoffs.slice(2),[day+86400000,day+86400000+1800000]);
 });
+
+test('Gemini search returns only directory identifiers and scan reviews once per connected session',async()=>{
+  const at=day+60000,calls=[];
+  const sessions=createResearchSessions({now:()=>at,verify:async()=>true,choose:async()=>'fixture',
+    generate:async(s,prompt)=>{calls.push(prompt);return {blocks:[{text:'IDS | INFY, FAKE\nTERMS | Infosys'}]};}});
+  await sessions.connect('a',{username:'alice',expires:at+86400000},'test-only-placeholder-key',true);
+  const result=await sessions.resolveSearch('a','stock','infosys',() => ({items:[{code:'INFY'}],total:1}));
+  assert.deepEqual(result,{codes:['INFY'],terms:'Infosys'});
+  const scan={day:'2026-11-30',complete:true,session:'2026-11-27',items:[{symbol:'TCS'}]};
+  await Promise.all([sessions.tick(scan),sessions.tick(scan)]);await sessions.tick(scan);
+  assert.equal(calls.length,2);assert.match(calls[1],/TCS/);
+  assert.ok(sessions.status('a').patternReport);
+  assert.equal(sessions.status('b').connected,false);
+});

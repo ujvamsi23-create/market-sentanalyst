@@ -1,9 +1,9 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "highlights": [
-    "Compare Nifty 50 and Bank Nifty returns over 5, 20 or 60 trading sessions.",
-    "Explore the morning headlines by topic and open their dated sources.",
-    "Read the catalyst, sector impact and confirmation to watch in one 08:30 IST Gemini edition. Daily collection starts at 08:00 IST and quota failures fall back to the local digest.",
-    "See updates from main and their release notes inside the desk."
+    "Search NSE companies and AMFI schemes by name or identifier. Filter funds by fund house, category, plan and payout option.",
+    "Use Gemini to resolve a public instrument query against the local directory.",
+    "Save stocks and funds to a private watchlist that survives sign-out and restarts.",
+    "Inspect daily candles, volume, RSI, moving averages and price regression. The 08:00 IST breakout scan checks NSE histories and Gemini adds a sourced review when eligible candidates are available."
   ]
 }

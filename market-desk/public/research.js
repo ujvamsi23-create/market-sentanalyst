@@ -194,6 +194,21 @@ const Research=(()=>{
       !fund&&h('div',{className:'tools'},external('Chart on TradingView',linkTV(symbol)),external('View on Google Finance',linkGF(symbol)),external('Screener financials','https://www.screener.in/company/'+encodeURIComponent(symbol)+'/consolidated/')),
       h(Ask,{topic:fund?'fund':swing?'swing':'stock',symbol}));
   }
+  function Patterns({inspect}){
+    const value=useResource('/api/research/patterns',30000),scan=value.data;
+    const {status}=useContext(Session);
+    if(!scan)return card('08:00 breakout scan',h(Pending,{value,label:'public NSE chart coverage'}));
+    return card('08:00 breakout scan',h('small',{className:'muted'},'IST · NSE daily bars · session '+scan.session),
+      h('div',{className:'breakout-counts'},stat('Scanned',scan.assessed+' / '+scan.universe),stat('New 20-session highs',scan.breakouts),
+        stat('Volume confirmed',scan.volumeConfirmed),stat('Quality-filtered',scan.items.length)),
+      scan.complete?null:h('p',{role:'status'},scan.busy?'Loading daily exchange reports…':'Awaiting complete history through '+scan.session+(scan.latest?' · Latest archive '+scan.latest:'')+'.'),
+      scan.items.length?table(['NSE ticker','Close ₹','Prior 20-session high ₹','Volume vs. average'],scan.items.map(r=>[
+        button(r.symbol,()=>inspect(r.symbol),'pill'),num(r.close),num(r.resistance),num(r.volumeRatio)+'×'])):scan.complete&&h('p',null,'No large-cap company cleared both the breakout and fundamental checks.'),
+      h('details',null,h('summary',null,'Scan rules and sources'),h('p',null,'The latest close must exceed the previous 20-session intraday high with at least 1.5× their average volume. Highlights also require current AMFI large-cap membership and the desk’s fundamental checks.'),
+        external('NSE daily reports',scan.source)),
+      status.patternError&&h('small',{className:'muted'},status.patternError),
+      status.patternReport&&h('details',null,h('summary',null,'Gemini breakout review and sources'),h(Answer,{report:status.patternReport})));
+  }
   function Shortlist({inspect}){
     const v=useResource('/api/research/shortlist',600000),d=v.data;
     return card('Large-cap swing shortlist',d?h(React.Fragment,null,h('small',{className:'kicker'},'Up to 10 / '+d.asOf),
@@ -203,7 +218,7 @@ const Research=(()=>{
   }
   function OptionsResearch(){
     const [symbol,setSymbol]=useState('TCS'),[query,setQuery]=useState('TCS');
-    return card('Contract research',h('form',{className:'row',onSubmit:e=>{e.preventDefault();setSymbol(query.trim().toUpperCase());}},input('Underlying NSE symbol',query,setQuery,{required:true,pattern:'[A-Za-z0-9&_.\\-]{1,32}'}),submit('Select underlying',false)),external('Open underlying on TradingView',linkTV(symbol)),h(Ask,{key:symbol,topic:'options',symbol}));
+    return card('Contract research',h(InstrumentPicker,{label:'Underlying NSE symbol',value:query,onChange:setQuery,onPick:r=>{setQuery(r.code);setSymbol(r.code);}}),external('Open underlying on TradingView',linkTV(symbol)),h(Ask,{key:symbol,topic:'options',symbol}));
   }
-  return {Provider,RailBrief,Morning,Profile,Shortlist,Indices,OptionsResearch};
+  return {useSession:()=>useContext(Session),Provider,RailBrief,Morning,Profile,Shortlist,Patterns,Indices,OptionsResearch};
 })();

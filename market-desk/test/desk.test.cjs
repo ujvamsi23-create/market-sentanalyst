@@ -63,6 +63,10 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
  const aCookie=a.cookie.split(';')[0];assert.equal(a.body.previousLogin,null);assert.equal(a.body.token,undefined);
  const b=await request('/api/register',{...cred,username:'bob'});assert.equal(b.status,200);const bCookie=b.cookie.split(';')[0];
  assert.equal((await request('/api/book/save',{kind:'Journal',symbol:'TCS',note:'test-only thesis',owner:'bob'},aCookie)).body.entries[0].symbol,'TCS');
+ const saved=await request('/api/book/save',{kind:'Watchlist',symbol:'INFY',note:'Offline watchlist',instrument:'stock'},aCookie);
+ assert.equal(saved.body.entries[0].instrument,'stock');
+ const duplicate=await request('/api/book/save',{kind:'Watchlist',symbol:'INFY',note:'Duplicate',instrument:'stock'},aCookie);
+ assert.equal(duplicate.body.entries.filter(e=>e.kind==='Watchlist').length,1);
  assert.equal((await request('/api/book',null,bCookie)).body.entries.length,0);assert.equal((await request('/api/book/preference',{home:'Swing'},aCookie)).body.home,'Swing');
  const scorer=await request('/scorer/',null,aCookie);assert.match(scorer.body,/fetch\('\/scorer'\+path/);assert.match(scorer.body,/desk-alice-stock-research/);assert.match((await request('/scorer/rulebook.md',null,aCookie)).body,/Rulebook/);
  assert.ok((await request('/scorer/api/dataset',null,aCookie)).body.universe.length>1000);
@@ -70,7 +74,7 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
  assert.notEqual((await request('/scorer/api/stop',{},aCookie)).status,200);
  const next=await request('/api/login',cred);assert.equal(next.body.previousLogin,a.body.login);const newer=next.cookie.split(';')[0];
  workers.identity.close();workers.notebook.close();await new Promise(r=>setTimeout(r,200));start('identity');start('notebook');await wait();
- assert.equal((await request('/api/me',null,newer)).body.username,'alice');const recovered=(await request('/api/book',null,newer)).body;assert.equal(recovered.home,'Swing');assert.equal(recovered.entries[0].note,'test-only thesis');
+ assert.equal((await request('/api/me',null,newer)).body.username,'alice');const recovered=(await request('/api/book',null,newer)).body;assert.equal(recovered.home,'Swing');assert.equal(recovered.entries.find(e=>e.kind==='Journal').note,'test-only thesis');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').symbol,'INFY');
  assert.equal((await request('/api/revoke',{},newer)).status,200);assert.equal((await request('/api/me',null,aCookie)).status,401);assert.equal((await request('/api/me',null,newer)).status,401);
  assert.equal((await request('/api/logout',{},bCookie)).status,200);assert.equal((await request('/api/me',null,bCookie)).status,401);
 });
