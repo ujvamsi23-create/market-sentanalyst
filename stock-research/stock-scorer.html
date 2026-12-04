@@ -691,8 +691,8 @@ function dateOK(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Nu
 function age(s,ref=today()){return dateOK(s)&&dateOK(ref)?(Date.parse(ref)-Date.parse(s))/86400000:NaN;}
 function band(x){return !finite(x)?null:x>=20?4:x>=15?3:x>=10?2:x>=5?1:0;}
 function consecutive(rows){return rows.every((r,i)=>!i||r.year===rows[i-1].year+1);}
-function growth(c){let a=c.financials||[],r=a.slice(-6),values=keys.map(()=>[]),scores=keys.map(()=>[]);if(r.length<6||!consecutive(r))return {score:null,rows:r,values,scores,reason:'Six consecutive annual observations required'};for(let i=1;i<6;i++)keys.forEach((k,j)=>{let v=r[i][k];if(['sales','pat','tax'].includes(k)){let b=r[i-1][k];v=finite(v)&&finite(b)&&b>0?(v/b-1)*100:null;}v=finite(v)?v:null;values[j].push(v);scores[j].push(band(v));});let all=scores.flat();return {score:all.every(finite)?all.reduce((a,b)=>a+b,0):null,rows:r,values,scores,reason:'Missing value or nonpositive growth baseline'};}
-function regression(rows,k){if(rows.length<5||!consecutive(rows)||rows.some(r=>!finite(r[k])))return {ok:false};let n=rows.length,x=rows.map(r=>r.year),y=rows.map(r=>r[k]),mx=x.reduce((a,b)=>a+b)/n,my=y.reduce((a,b)=>a+b)/n;if(my<=0)return {ok:false};let slope=x.reduce((s,v,i)=>s+(v-mx)*(y[i]-my),0)/x.reduce((s,v)=>s+(v-mx)**2,0),ss=y.reduce((s,v)=>s+(v-my)**2,0),err=y.reduce((s,v,i)=>s+(v-(my+slope*(x[i]-mx)))**2,0),r2=ss?Math.max(0,Math.min(1,1-err/ss)):0;return {ok:true,slope,change:slope/my*100,r2,values:y};}
+function growth(c){let a=c.financials||[],r=a.slice(-6),values=keys.map(()=>[]),scores=keys.map(()=>[]),missing=[];if(r.length<6||!consecutive(r))return {score:null,rows:r,values,scores,reason:'Six consecutive annual observations required'};for(let i=1;i<6;i++)keys.forEach((k,j)=>{let v=r[i][k],reason='missing value';if(['sales','pat','tax'].includes(k)){let b=r[i-1][k];reason=finite(b)&&b<=0?'nonpositive prior-year baseline':reason;v=finite(v)&&finite(b)&&b>0?(v/b-1)*100:null;}v=finite(v)?v:null;if(v===null)missing.push(shortNames[j]+' '+r[i].year+' ('+reason+')');values[j].push(v);scores[j].push(band(v));});let all=scores.flat();return {score:all.every(finite)?all.reduce((a,b)=>a+b,0):null,rows:r,values,scores,reason:missing.join(', ')};}
+function regression(rows,k){if(rows.length<5||!consecutive(rows))return {ok:false,reason:'Five consecutive observations required'};const missing=rows.filter(r=>!finite(r[k])).map(r=>r.year);if(missing.length)return {ok:false,reason:'Missing values for '+missing.join(', ')};let n=rows.length,x=rows.map(r=>r.year),y=rows.map(r=>r[k]),mx=x.reduce((a,b)=>a+b)/n,my=y.reduce((a,b)=>a+b)/n;if(my<=0)return {ok:false,reason:'Nonpositive annual average'};let slope=x.reduce((s,v,i)=>s+(v-mx)*(y[i]-my),0)/x.reduce((s,v)=>s+(v-mx)**2,0),ss=y.reduce((s,v)=>s+(v-my)**2,0),err=y.reduce((s,v,i)=>s+(v-(my+slope*(x[i]-mx)))**2,0),r2=ss?Math.max(0,Math.min(1,1-err/ss)):0;return {ok:true,slope,change:slope/my*100,r2,values:y};}
 function trends(c,level='moderate',years=10){let r=(c.financials||[]).slice(-years),threshold=level==='strict'?[10,.55]:[5,.25],items=['price','tax','dividend','sales'].map(k=>{let v=regression(r,k);return {...v,k,pass:v.ok&&v.slope>0&&v.change+1e-10>=threshold[0]&&v.r2+1e-10>=threshold[1]};}),complete=items.every(x=>x.ok)&&finite(c.marketCapCr),valid=complete&&c.marketCapCr>=10000&&items.every(x=>x.pass);return {items,rows:r,complete,valid,verdict:complete?(valid?'Valid':'Invalid'):'Incomplete'};}
 function analyse(c,level){let g=growth(c),t=trends(c,level),missing=[],fails=[],watch=[];let last=(c.financials||[]).at(-1),ratio=finite(c.equityCr)&&c.equityCr>0&&finite(c.borrowingsCr)&&c.borrowingsCr>=0?c.borrowingsCr/c.equityCr:null;
 if(!c.sector||/bank|insur|financ|lending|nbfc/i.test(c.sector))missing.push('Sector-specific model required');if(!c.source||!dateOK(c.capturedAt)||!(age(c.capturedAt)>=0))missing.push('Missing or future evidence date/source');if(!dateOK(data.asOf)||age(data.asOf)<0)missing.push('Missing or future dataset date');if(!last||!(age(last.year+'-03-31')>=0&&age(last.year+'-03-31')<=550))missing.push('Annual data missing, future or stale');if(!(finite(c.price)&&c.price>0&&age(c.quoteDate)>=0&&age(c.quoteDate)<=4&&dateOK(c.capturedAt)&&c.quoteDate<=c.capturedAt))missing.push('Fresh dated price required');if(!finite(g.score))missing.push('Incomplete growth history');if(!t.complete)missing.push('Incomplete trend history');if(!finite(ratio))missing.push('Borrowings/equity unavailable');if(!finite(c.marketCapCr)||c.marketCapCr<=0)missing.push('Market cap unavailable');if(!(finite(c.pe)&&c.pe>0&&finite(c.peerPe)&&c.peerPe>0))missing.push('Current P/E and peer P/E required');
@@ -715,8 +715,8 @@ function refresh(){
 function refreshInstrument(){
   const input=$(activeView+'Company'), result=$(activeView+'Result');
   const symbol=input.value.trim().toUpperCase();
-  const company=companies().find(c=>c.symbol===symbol || String(c.name||'').toUpperCase()===symbol);
-  if(!company){result.textContent='Choose a company from this dataset to run the model.';return;}
+  const company=selectedCompany(symbol);
+  if(!company?.financials.length){result.textContent='Enter an NSE ticker and run the score to look up its public history.';return;}
   if(activeView==='growth')renderGrowth(company,false);
   else renderTrend(company,false);
 }
@@ -734,8 +734,8 @@ function show(p){
   if(typeof history!=='undefined' && location.hash!=='#'+p)history.replaceState(null,'','#'+p);
   if(typeof CustomEvent!=='undefined')document.dispatchEvent(new CustomEvent('lab-view'));
 }
-function find(id){let q=$(id).value.trim().toLowerCase(),c=companies().find(c=>c.symbol.toLowerCase()===q||String(c.name).toLowerCase()===q);if(!c){$(id==='trendCompany'?'trendResult':'growthResult').textContent='';throw Error('Company not in this dataset. Choose a listed ticker or import its history.');}return c;}
-function raw(c){let r=c.financials||[];return '<details class="panel"><summary>Annual financial statements</summary><p>Source '+esc(c.source||'not supplied')+' · captured '+esc(c.capturedAt)+' · annual ₹ crore except price and percentage ratios</p>'+(finite(c.referenceGrowthScore)?'<p>Imported reference growth score '+fmt(c.referenceGrowthScore)+'/100.</p>':'')+'<div class="table"><table><thead><tr><th>Year</th>'+['sales','pat','opm','roce','tax','dividend','price'].map(k=>'<th>'+k+'</th>').join('')+'</tr></thead><tbody>'+r.map(v=>'<tr><td>'+v.year+'</td>'+['sales','pat','opm','roce','tax','dividend','price'].map(k=>'<td>'+fmt(v[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';}
+function selectedCompany(value){const query=value.trim().toUpperCase();return data.companies.find(c=>c.symbol===query||String(c.name||'').toUpperCase()===query);}
+function raw(c){let r=c.financials||[],source=esc(c.source||'not supplied');if(/^https?:\/\//i.test(c.source||''))source='<a href="'+source+'" target="_blank" rel="noopener noreferrer">'+source+'</a>';return '<details class="panel"><summary>Annual financial statements</summary><p>Source '+source+' · captured '+esc(c.financialsCapturedAt||c.capturedAt)+' · annual ₹ crore except price and percentage ratios</p>'+(finite(c.referenceGrowthScore)?'<p>Imported reference growth score '+fmt(c.referenceGrowthScore)+'/100.</p>':'')+'<div class="table"><table><thead><tr><th>Year</th>'+['sales','pat','opm','roce','tax','dividend','price'].map(k=>'<th>'+k+'</th>').join('')+'</tr></thead><tbody>'+r.map(v=>'<tr><td>'+v.year+'</td>'+['sales','pat','opm','roce','tax','dividend','price'].map(k=>'<td>'+fmt(v[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';}
 
 function renderGrowth(c, saveRecent=true){
   const g=growth(c), years=g.rows.slice(1);
@@ -763,7 +763,7 @@ function renderTrend(c,saveRecent=true){
   $('trendResult').innerHTML='<article class="panel trend-head"><div><span class="eyebrow">'+esc(c.symbol)+' / '+esc(t.verdict)+'</span><h2>'+esc(c.name||c.symbol)+'</h2>'+
     '<p class="muted">Market cap ₹'+fmt(c.marketCapCr)+' crore · '+sensitivity+'</p></div><div><span class="big">'+passed+' / 4</span><br><small>series passed</small></div></article>'+
     '<div class="grid">'+t.items.map(item=>'<article class="card optics"><span class="eyebrow">'+(!item.ok?'Incomplete':item.pass?'Passing trend':'Below threshold')+'</span>'+
-    '<h3>'+({price:'Share price',tax:'Tax paid',dividend:'Dividends',sales:'Sales'})[item.k]+'</h3>'+spark(item.values)+
+    '<h3>'+({price:'Share price',tax:'Tax paid',dividend:'Dividends',sales:'Sales'})[item.k]+'</h3>'+spark(item.values)+(item.reason?'<p class="bad">'+esc(item.reason)+'</p>':'')+
     '<p>Annual change <b>'+fmt(item.change)+(finite(item.change)?'%':'')+'</b> · R² <b>'+fmt(item.r2)+'</b></p><small>'+
     (t.rows.length?t.rows.length+' annual observations · '+t.rows[0].year+'–'+t.rows.at(-1).year:'No annual observations')+'</small></article>').join('')+'</div>'+raw(c);
   if(saveRecent)record(c.symbol);
@@ -774,10 +774,10 @@ function renderRanking(){let order={Candidate:0,Watchlist:1,'Screened out':2,'Ne
   $('rankPrev').disabled=rankPage===0;$('rankNext').disabled=offset+pageSize>=rows.length;
   $('rankRows').innerHTML=rows.slice(offset,offset+pageSize).map(r=>'<tr data-symbol="'+esc(r.c.symbol)+'" tabindex="0" aria-label="Inspect '+esc(r.c.symbol)+'"><td>'+ (r.rank??'—')+'</td><td><b>'+esc(r.c.symbol)+'</b><br><small>'+esc(r.c.name)+'</small></td><td>'+fmt(r.g.score)+'</td><td>'+r.t.verdict+'</td><td><span class="status">'+r.status+'</span></td><td>'+esc(r.reason)+'</td></tr>').join('')||'<tr><td colspan="6">No matches.</td></tr>';}
 function attempt(fn){try{$('message').textContent='';fn();}catch(e){$('message').textContent=e.message;}}
-document.addEventListener('click',e=>{let p=e.target.closest('[data-page]');if(p)show(p.dataset.page);let r=e.target.closest('tr[data-symbol]');if(r){$('growthCompany').value=r.dataset.symbol;show('growth');attempt(()=>renderGrowth(find('growthCompany')));}});document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-symbol]'))e.target.click();});
+document.addEventListener('click',e=>{let p=e.target.closest('[data-page]');if(p)show(p.dataset.page);let r=e.target.closest('tr[data-symbol]');if(r){$('growthCompany').value=r.dataset.symbol;show('growth');$('scoreGrowth').click();}});document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-symbol]'))e.target.click();});
 $('rankPrev').onclick=()=>{rankPage--;renderRanking();};$('rankNext').onclick=()=>{rankPage++;renderRanking();};
 ['level','period'].forEach(id=>$(id).addEventListener('change',()=>{if(activeView==='trend')refreshInstrument();}));
-$('scoreGrowth').onclick=()=>attempt(()=>renderGrowth(find('growthCompany')));$('scoreTrend').onclick=()=>attempt(()=>renderTrend(find('trendCompany')));['growthCompany','trendCompany'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')$(id==='growthCompany'?'scoreGrowth':'scoreTrend').click();}));['search','statusFilter','rankLevel'].forEach(id=>$(id).addEventListener('input',()=>{rankPage=0;renderRanking();}));
+$('scoreGrowth').onclick=()=>scoreSelected('growth',renderGrowth);$('scoreTrend').onclick=()=>scoreSelected('trend',renderTrend);['growthCompany','trendCompany'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')$(id==='growthCompany'?'scoreGrowth':'scoreTrend').click();}));['search','statusFilter','rankLevel'].forEach(id=>$(id).addEventListener('input',()=>{rankPage=0;renderRanking();}));
 $('apply').onclick=()=>attempt(()=>{data=validate(JSON.parse($('editor').value));persist();refresh();$('message').textContent='Dataset validated and applied.';});$('download').onclick=()=>download('stock-universe.json',JSON.stringify(data,null,2),'application/json');$('reset').onclick=()=>{data=structuredClone(SAMPLE);persist();refresh();};$('file').onchange=async e=>{let file=e.target.files[0];if(!file)return;try{if(file.size>50*1024*1024)throw Error('Import limit: 50 MB.');data=validate(JSON.parse(await file.text()));persist();refresh();$('message').textContent='Imported '+data.universe.length+' symbols.';}catch(err){$('message').textContent=err.message;}e.target.value='';};
 function csvCell(x){let s=String(x??'');if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
 $('export').onclick=()=>{let rows=[['candidate_rank','symbol','name','growth_reconstructed','trend_reconstructed','screen','reason','quote_date','dataset_as_of','source'],...lastResults.map(r=>[r.rank,r.c.symbol,r.c.name,r.g.score,r.t.verdict,r.status,r.reason,r.c.quoteDate,data.asOf,r.c.source])];download('parallax-universe.csv','\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8');};
@@ -785,8 +785,60 @@ try{let saved=localStorage.getItem('stock-research-v1');if(saved)data=validate(J
 </script>
 <script>
 let researchToken=null,serviceConnected=false,nseTools=[];
+const inFlightScores=new Map();
 async function requestAPI(path,body){if(location.protocol==='file:')throw Error('Start the desktop connection and use the window it opens.');let options={headers:{}};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Research-Token':researchToken||''};options.body=JSON.stringify(body);}let response=await fetch(path,options),json=await response.json();if(!response.ok)throw Error(json.error||'Connection request failed');return json;}
 async function serviceAction(fn){try{$('message').textContent='';await fn();}catch(e){$('message').textContent=e.message;}}
+function storeScore({company,asOf}){
+  const merged={...company};
+  const cached=selectedCompany(company.symbol);
+  if(cached){
+    const matchBasis=!cached.accountingBasis||!company.accountingBasis||cached.accountingBasis===company.accountingBasis;
+    const prior=new Map(cached.financials.map(row=>[row.year,row]));
+    const rows=company.financials.map(row=>{
+      const old=prior.get(row.year);
+      prior.delete(row.year);
+      if(!old)return row;
+      const kept={...row};
+      for(const field of ['sales','pat','opm','roce','tax','dividend','price'])if((matchBasis||field==='price')&&kept[field]==null&&finite(old[field]))kept[field]=old[field];
+      return kept;
+    });
+    merged.financials=[...rows,...(matchBasis?[...prior.values()]:[])].sort((a,b)=>a.year-b.year);
+    for(const field of ['marketCapCr','equityCr','borrowingsCr','price','pe'])if(merged[field]==null&&finite(cached[field]))merged[field]=cached[field];
+  }
+  const all=data.companies.filter(existing=>existing.symbol!==company.symbol);
+  data=validate({...data,asOf,companies:[...all,merged],universe:[...new Set([...data.universe,company.symbol])]});
+  persist();
+  refresh();
+  return merged;
+}
+async function scoreSelected(view,render){
+  const input=$(view+'Company'),panel=$(view+'Result'),raw=input.value.trim();
+  const cached=selectedCompany(raw),ticker=cached?.symbol||raw.toUpperCase();
+  const hasCache=Boolean(cached?.financials.length);
+  if(!/^[A-Z0-9&_.-]{1,32}$/.test(ticker)){panel.textContent='Enter a valid NSE ticker or choose a known company.';return;}
+  if(hasCache)render(cached,false);
+  else panel.textContent='Looking up public annual financials for '+ticker+'…';
+  $('message').textContent='Checking public sources for '+ticker+'…';
+  try{
+    if(!inFlightScores.has(ticker)){
+      const pending=(async()=>{if(!researchToken)await connection;return storeScore(await requestAPI('/api/score',{symbol:ticker}));})();
+      inFlightScores.set(ticker,pending);
+      pending.finally(()=>inFlightScores.delete(ticker)).catch(()=>{});
+    }
+    const company=await inFlightScores.get(ticker);
+    if(input.value.trim()!==raw)return;
+    render(company);
+    const parts=[company.financialRefresh==='cached'?'Showing saved annual financials.':'Loaded '+company.financials.length+' annual observations for '+ticker+'.'];
+    if(company.retainedFields?.length)parts.push('Kept earlier observations where the refresh was incomplete.');
+    if(company.providerErrors?.length)parts.push('Some source data was unavailable. '+company.providerErrors.join(' '));
+    if(activeView===view)$('message').textContent=parts.join(' ');
+  }catch(error){
+    if(input.value.trim()!==raw)return;
+    if(hasCache)render(cached);
+    else panel.textContent='No annual financials available for '+ticker+'. '+error.message;
+    if(activeView===view)$('message').textContent=hasCache?'Showing saved financials. '+error.message:error.message;
+  }
+}
 function renderQuotes(){let q=$('quoteSearch').value.toLowerCase();let rows=data.companies.filter(c=>finite(c.price)&&(c.symbol+' '+c.name).toLowerCase().includes(q)).slice(0,100);$('quotesBody').innerHTML=rows.map(c=>'<tr><td>'+esc(c.symbol)+'</td><td>'+fmt(c.price)+'</td><td>'+esc(c.quoteDate)+'</td><td>'+esc(c.quoteSource||'Imported / unverified')+'</td><td>'+esc(c.capturedAt)+'</td></tr>').join('')||'<tr><td colspan="5">No quotes available. Refresh selected companies or import a dataset.</td></tr>';}
 async function loadBackend(){let incoming=validate(await requestAPI('/api/dataset'));data=incoming;persist();refresh();renderQuotes();}
 function renderJob(job){$('scanProgress').textContent=(job.running?'Refreshing '+(job.current||'providers')+' · ':'')+job.done+' / '+job.total+' processed. '+job.message;$('scanErrors').textContent=job.errors?.length?JSON.stringify(job.errors,null,2):'None';}
@@ -803,6 +855,6 @@ $('discoverNSE').onclick=()=>serviceAction(async()=>{$('nseOutput').textContent=
 function setNSESchema(){let t=nseTools.find(t=>t.name===$('nseTool').value);$('nseSchema').textContent=t?JSON.stringify({description:t.description,inputSchema:t.inputSchema},null,2):'Connect first.';let args={};if(t)for(let [k,v] of Object.entries(t.inputSchema?.properties||{})){if(v.default!==undefined)args[k]=v.default;else if((t.inputSchema.required||[]).includes(k))args[k]=v.type==='integer'||v.type==='number'?1:v.type==='array'?[]:'';}$('nseArgs').value=JSON.stringify(args,null,2);}
 $('nseTool').onchange=setNSESchema;$('nseServer').onchange=()=>{nseTools=[];$('nseTool').innerHTML='<option value="">Connect first</option>';$('nseSchema').textContent='Reconnect to discover this server.';};
 $('queryNSE').onclick=()=>serviceAction(async()=>{let result=await requestAPI('/api/nse-call',{server:$('nseServer').value,tool:$('nseTool').value,arguments:JSON.parse($('nseArgs').value)});$('nseOutput').textContent=JSON.stringify(result,null,2);});
-connectBackend();
+const connection=connectBackend();
 </script>
 </body></html>

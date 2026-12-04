@@ -41,41 +41,15 @@ Press **Ctrl+C** in the server window to stop. You can also double-click **Start
 
 ### macOS from a fresh installation
 
-On a Homebrew-supported Mac, open Terminal and run the following. Wait for Apple's Command Line Tools installer to finish before installing Homebrew. [Official Homebrew instructions](https://brew.sh/)
+Paste this in Terminal on an Apple Silicon or Intel Mac supported by Homebrew. The installer downloads Homebrew if needed, installs Git, Node.js 22 and Python 3.13, clones Parallax and registers the desk to start at sign-in. macOS may ask the Mac owner to authorize Apple's Command Line Tools or Homebrew.
 
 ```bash
-xcode-select --install
+installer="$(mktemp -t parallax-install)" && curl -fsSL https://raw.githubusercontent.com/ujvamsi23-create/market-sentanalyst/main/tools/install-mac.sh -o "$installer" && /bin/bash "$installer"
 ```
 
-```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-```
+Open [Fund Research on this Mac](http://127.0.0.1:5173/#fund-explorer) after the first release finishes its checks. Choose **Create a local account**. The default checkout is `~/Applications/ParallaxMarketDesk`. Each Mac keeps its own accounts, watchlists and holdings.
 
-Use macOS's default zsh shell. The commands select the Homebrew path for Apple Silicon or Intel and configure the tools for future launches.
-
-```bash
-if [ -x /opt/homebrew/bin/brew ]; then
-  BREW=/opt/homebrew/bin/brew
-else
-  BREW=/usr/local/bin/brew
-fi
-printf '\neval "$(%s shellenv)"\n' "$BREW" >> "$HOME/.zprofile"
-eval "$("$BREW" shellenv)"
-brew install git node@22 python@3.13
-printf '\nexport PATH="%s/bin:$PATH"\nexport DESK_PYTHON="%s/bin/python3.13"\n' "$(brew --prefix node@22)" "$(brew --prefix python@3.13)" >> "$HOME/.zprofile"
-source "$HOME/.zprofile"
-```
-
-```bash
-cd "$HOME" && git clone https://github.com/ujvamsi23-create/market-sentanalyst.git && cd market-sentanalyst && node tools/release.cjs
-```
-
-Keep Terminal open and visit [Parallax on this Mac](http://127.0.0.1:5173/). Choose **Create a local account**. Press **Control+C** to stop the desk. On subsequent launches, pull the latest version and start again.
-
-```bash
-cd "$HOME/market-sentanalyst" && git pull --ff-only origin main && node tools/release.cjs
-```
-
+[Read the installer](tools/install-mac.sh) · [Startup, recovery and status commands](tools/OPERATIONS.md) · [Homebrew installation requirements](https://docs.brew.sh/Installation)
 
 ### Linux with prerequisites installed
 
@@ -86,6 +60,10 @@ git clone https://github.com/ujvamsi23-create/market-sentanalyst.git
 cd market-sentanalyst
 node tools/release.cjs
 ```
+
+### Start automatically on Windows
+
+In the clone, run `node tools/startup.cjs install` and `node tools/startup.cjs start`. The task appears under **Task Scheduler → Task Scheduler Library → Parallax Market Desk**. Run `node tools/startup.cjs status` to check the registration and gateway health. Existing MongoDB installations can select their existing backend during registration. [Startup commands](tools/OPERATIONS.md)
 
 ### Optional MongoDB setup
 
@@ -99,29 +77,30 @@ If Docker is unavailable, install MongoDB Community Server locally and run `node
 | --- | --- |
 | Equity tape | Enter an NSE ticker or choose a shortcut. Inspect the quote, select a chart period and move the date slider to see a closing price. |
 | Signal lab | Inspect the Growth Vector score grid, compare Trend Orbit regressions, or rank companies in the universe screen. |
-| Fund explorer | Search by scheme name or AMFI code. View published daily NAVs and the chart for the selected scheme. |
+| Fund explorer | Screen schemes by category, compare qualifying plans, and inspect the financial figures and published NAV history for an AMFI code. |
 | Swing desk | Review the price history, simple moving averages and RSI. Enter your capital, entry and stop to calculate a position size. |
 | Payoff studio | Enter premiums, strikes and lot size. Explore the expiry payoff graph, break-even prices and scenario table. |
 | Watchlist | Save equities and funds to your private account. The list is encrypted on this device and survives sign-out and restarts. |
+| AI Desk | Review holdings and watchlist entries in priority order. Inspect the evidence, risks and macro developments that could change the assessment. |
 | Field notes and System console | Save research, choose a home section, inspect sign-ins or revoke sessions. |
 
 Price and NAV charts use dated provider observations. Each instrument identifies the source and whether it came from an online response, cache or saved snapshot. Equity data can be delayed. NAVs are published daily. The options graph uses the positions and premiums you enter.
 
-## Morning wire and personal Gemini research
+## Morning wire and Local AI
 
-Open **Morning wire** in the left navigation for Nifty 50 and Bank Nifty histories, dated news and the large-cap swing screen. **Connect Gemini** opens a private key dialog. Each person uses their own [Google AI Studio project](https://aistudio.google.com/apikey). The desk collects public news at 08:00 IST. At 08:30 a connected session with daily updates enabled requests one grounded Gemini edition covering the catalyst, sector impact and a condition to watch. Quota errors show the local digest and defer retries. The chart compares benchmark returns across shared trading dates. Select a topic in the coverage chart to read its sources. Instrument research is requested separately. Google applies its own service terms and quotas.
+Parallax uses Qwen3.5 4B with Ollama for on-device inference. Setup downloads the model once. The model uses dated evidence already gathered by the desk and runs without an API key or per-token charges. Local AI can refine instrument matches and explain stock charts, fund figures and public macro news. Watchlists and holdings stay on this computer. [Local model setup](tools/OPERATIONS.md#local-ai) · [Model card](https://huggingface.co/Qwen/Qwen3.5-4B)
 
-The loopback server holds the Gemini key and briefing in memory for the current login. Logout, session expiry, disconnect and server restart clear the connection. Sign out all sessions clears that account's connections. The server must be awake and the session valid at 08:00 and 08:30 Asia/Kolkata. A later start catches up using the scheduled information cutoff and labels the actual generation time. The app requires source citations for Gemini output. **Use my Gemini account in another tab** provides a copyable research question for a separate Google login.
+Morning Wire collects public headlines and runs its NSE breakout scan at 08:00 IST. The local model prepares the 08:30 edition from material available at its cutoff. A later start catches up. Charts, news and the rules-based decision queue remain usable when the model is unavailable. The stock chart includes SMA, Wilder RSI, regression and a two-point trendline.
 
-Instrument search matches company names, tickers, fund names and AMFI codes. Funds can be filtered by fund house, category, plan and payout option. **Search with Gemini** sends the entered instrument query to Google and resolves its suggested identifiers against the local catalog. Watchlist search and edits use the local desk only.
-
-Every stock chart uses dated closing prices, SMA 20/50, Wilder RSI and an optional least-squares trend fit. Candles and volume use provider observations when available. At 08:00 IST the desk checks the public NSE archive for 20-session closing breakouts and relative volume. The highlight list applies the large-cap and fundamental checks. A connected daily Gemini session can add one cited review to the highlight list. The scan uses public market data and runs while the server is awake or catches up on launch.
+Fund Research ranks active Direct Growth plans, shows data coverage, and rechecks publications when opened. Screen by category, fund house, fees, assets or return and compare up to three AMFI plans. The screen interprets the supplied Sortino threshold of 1% as a ratio of 0.01. Fees, assets, portfolio disclosures and NAV may use different dates.
 
 Stock profiles show dated financial statements and quality checks. The swing screen applies the AMFI large-cap classification and ranks up to ten qualifying nonfinancial companies using fundamental and price-history gates. Exchange holidays or incomplete data can reduce coverage. The fund explorer shows dated NAV performance and risk, with disclosed holdings and fees where available. **Payoff studio** includes monthly share-covered calls and cash-secured puts. Open **More tools → Scenario calculator** to compare investments and amortizing loans.
 
 ## Updates on every device
 
 Use **Start-Desk.cmd** or `node tools/release.cjs` for each launch. The launcher checks the clone's `origin/main`, prepares a release on that computer and runs it on the next start. Open **System console** to see the running version and commit. The version button in the header shows the running commit and release highlights. The desk checks the configured origin’s main branch about every five minutes while signed in. When an update is available, select the notice for its highlights and restart using the same launch command to install it. Your current session continues until you stop the server.
+
+The login supervisor also checks for updates after ten healthy minutes and about every thirty minutes thereafter. It stages a tested update for the next managed start. The header shows the available version and highlights during an active session.
 
 1. **Protect local work and history.** The launcher checks the Git ancestry and tracked edits, and keeps the current release when the fetch fails, the remote rewinds or the source checkout has edits.
 2. **Test before activation.** A candidate runs in a separate Git worktree. The release check verifies dependency installation and runs the scorer and service tests with temporary accounts and databases. A failed check preserves the last tested release.

@@ -1,9 +1,9 @@
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "highlights": [
-    "Search NSE companies and AMFI schemes by name or identifier. Filter funds by fund house, category, plan and payout option.",
-    "Use Gemini to resolve a public instrument query against the local directory.",
-    "Save stocks and funds to a private watchlist that survives sign-out and restarts.",
-    "Inspect daily candles, volume, RSI, moving averages and price regression. The 08:00 IST breakout scan checks NSE histories and Gemini adds a sourced review when eligible candidates are available."
+    "Fund Research opens with category leaders, sortable metrics, exact AMFI scheme details and side-by-side comparison.",
+    "AI Desk ranks holdings and watchlist entries on your device. The local Qwen model explains charts and prepares the public morning brief without an API key.",
+    "The 08:00 IST NSE scan checks range, inside-day and narrow-range breakouts. Equity charts support RSI, regression and a two-point trendline.",
+    "The login supervisor starts and recovers the desk, and stages tested GitHub updates. The macOS installer sets up a fresh Mac."
   ]
 }

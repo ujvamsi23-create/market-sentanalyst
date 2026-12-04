@@ -59,10 +59,10 @@ const Wire=(()=>{
   function Brief({report,data,onConnect,connected}){
     const extracted=insights(report),lead=data?.sections?.slice().sort((a,b)=>b.items.length-a.items.length)[0],item=lead?.items?.[0];
     const local=[item?link(item.title,item.url):'No dated morning headline available.',lead?lead.items.length+' of '+data.total+' morning stories cover '+lead.label.toLowerCase()+'.':'Waiting for source coverage.',lead?.implication||'Check the next published market update.'];
-    return h('section',{className:'wire-signals'},panelTitle(report?'GEMINI / GROUNDED RESEARCH':'LOCAL / SOURCE DIGEST','Opening brief',
-      !connected&&h('button',{className:'wire-action',onClick:onConnect},'Connect Gemini')),
+    return h('section',{className:'wire-signals'},panelTitle(report?'LOCAL AI / SOURCE ANALYSIS':'LOCAL / SOURCE DIGEST','Opening brief',
+      !connected&&h('button',{className:'wire-action',onClick:onConnect},'Local AI status')),
       h('div',{className:'signal-trio'},Object.keys(paths).map((kind,i)=>h('article',{key:kind},h('h3',null,icon(kind),kind),
-        h('p',null,extracted[kind.toLowerCase()]||local[i]),h('small',null,extracted[kind.toLowerCase()]?'Gemini analysis':i===0&&item?item.publisher:'Local news rules')))));
+        h('p',null,extracted[kind.toLowerCase()]||local[i]),h('small',null,extracted[kind.toLowerCase()]?'Local AI analysis':i===0&&item?item.publisher:'Local news rules')))));
   }
   function Stories({items=[],title,empty}){
     const [expanded,setExpanded]=useState(false);

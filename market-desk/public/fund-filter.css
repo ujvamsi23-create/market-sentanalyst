@@ -1,0 +1,11 @@
+.fund-metric-filters{margin:.6rem 0}
+.fund-compare{margin:1rem 0;display:grid;gap:.65rem}
+.fund-compare h3,.fund-compare p{margin:0}
+.fund-compare form{align-items:end}
+.fund-compare-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.65rem}
+.fund-compare-card{border:1px solid var(--line,#343e50);border-radius:.5rem;padding:.7rem;display:grid;align-content:start;gap:.5rem;min-width:0;overflow-wrap:anywhere}
+.fund-compare-card header{display:flex;align-items:start;justify-content:space-between;gap:.4rem}
+.fund-compare-card small{display:block}
+.fund-compare-card dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.35rem .6rem;margin:0}
+.fund-compare-card dd{margin:0}
+@media(max-width:470px){.fund-compare form>label{width:100%}.fund-metric-filters{grid-template-columns:minmax(0,1fr)}}

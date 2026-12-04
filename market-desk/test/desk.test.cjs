@@ -67,14 +67,53 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
  assert.equal(saved.body.entries[0].instrument,'stock');
  const duplicate=await request('/api/book/save',{kind:'Watchlist',symbol:'INFY',note:'Duplicate',instrument:'stock'},aCookie);
  assert.equal(duplicate.body.entries.filter(e=>e.kind==='Watchlist').length,1);
+ const id=saved.body.entries[0].id;
+ assert.equal((await request('/api/book/holding',{id,holding:true},bCookie)).status,404);
+ assert.equal((await request('/api/book/holding',{id,holding:'true'},aCookie)).status,400);
+ const concurrent=await Promise.all([request('/api/book/holding',{id,holding:true},aCookie),request('/api/book/preference',{home:'AIDesk'},aCookie)]);
+ assert.ok(concurrent.every(r=>r.status===200));
+ const held=(await request('/api/book',null,aCookie)).body;
+ assert.equal(held.home,'AIDesk');assert.equal(held.entries.find(e=>e.id===id).holding,true);
+ assert.equal((await request('/api/ai/decision-desk',null,aCookie,{'X-Desk-User':'bob'})).status,409);
  assert.equal((await request('/api/book',null,bCookie)).body.entries.length,0);assert.equal((await request('/api/book/preference',{home:'Swing'},aCookie)).body.home,'Swing');
  const scorer=await request('/scorer/',null,aCookie);assert.match(scorer.body,/fetch\('\/scorer'\+path/);assert.match(scorer.body,/desk-alice-stock-research/);assert.match((await request('/scorer/rulebook.md',null,aCookie)).body,/Rulebook/);
  assert.ok((await request('/scorer/api/dataset',null,aCookie)).body.universe.length>1000);
  assert.ok((await request('/scorer/api/status',null,aCookie)).body.csrfToken);
  assert.notEqual((await request('/scorer/api/stop',{},aCookie)).status,200);
+ const scorerStatus=(await request('/scorer/api/status',null,aCookie)).body;
+ assert.equal((await request('/scorer/api/score',{symbol:'WSTCSTPAPR'})).status,401);
+ assert.match((await request('/scorer/api/score',{symbol:'WSTCSTPAPR'},aCookie)).body.error,/Refresh the scorer page/);
+ assert.match((await request('/scorer/api/score',{symbol:'invalid/ticker'},aCookie,{'X-Research-Token':scorerStatus.csrfToken})).body.error,/Invalid NSE ticker/);
  const next=await request('/api/login',cred);assert.equal(next.body.previousLogin,a.body.login);const newer=next.cookie.split(';')[0];
  workers.identity.close();workers.notebook.close();await new Promise(r=>setTimeout(r,200));start('identity');start('notebook');await wait();
- assert.equal((await request('/api/me',null,newer)).body.username,'alice');const recovered=(await request('/api/book',null,newer)).body;assert.equal(recovered.home,'Swing');assert.equal(recovered.entries.find(e=>e.kind==='Journal').note,'test-only thesis');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').symbol,'INFY');
+ assert.equal((await request('/api/me',null,newer)).body.username,'alice');const recovered=(await request('/api/book',null,newer)).body;assert.equal(recovered.home,'Swing');assert.equal(recovered.entries.find(e=>e.kind==='Journal').note,'test-only thesis');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').symbol,'INFY');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').holding,true);
  assert.equal((await request('/api/revoke',{},newer)).status,200);assert.equal((await request('/api/me',null,aCookie)).status,401);assert.equal((await request('/api/me',null,newer)).status,401);
  assert.equal((await request('/api/logout',{},bCookie)).status,200);assert.equal((await request('/api/me',null,bCookie)).status,401);
+});
+
+test('AI desk sorts fresh holdings, links public macro evidence and gates stale or missing observations',()=>{
+ const {rankedDecisions,macroContext}=require('../decision-desk.cjs');
+ const now=Date.parse('2026-12-04T08:00:00+05:30');
+ const dated=(time,title,suffix)=>({published:new Date(time).toISOString(),title,url:'https://example.com/'+suffix});
+ const macro=macroContext({items:[
+   dated(now-86400000,'RBI bond yields update','rbi'),
+   dated(now-4*86400000,'Brent oil prices update','old'),
+   dated(now+86400000,'INR moves','future')
+ ]},now);
+ assert.deepEqual(macro.map(d=>d.headlines.length),[0,1,0]);
+ const make=(symbol,holding,instrument='stock')=>({kind:'Watchlist',symbol,holding,instrument,note:symbol});
+ const datedCloses=Array.from({length:21},(_,i)=>({date:'2026-11-'+String(i+8).padStart(2,'0'),close:120-i}));
+ const entries=[make('HDFCBANK',false),make('PRICELESS',true),make('TCS',true),make('119018',false,'fund'),{kind:'Journal',symbol:'PRIVATE',note:'Private thesis'}];
+ const list=rankedDecisions(entries,{
+   bars:s=>s==='TCS'?datedCloses:[],
+   cache:new Map([['stock:HDFCBANK',{history:[{date:'2026-11-30',close:100}],source:'NSE'}]]),
+   now,macro
+ });
+ assert.deepEqual(list.map(r=>r.symbol),['TCS','PRICELESS','HDFCBANK','119018']);
+ assert.equal(list[0].action,'Review holding risk');
+ assert.equal(list[1].evidence,null);
+ assert.equal(list[2].action,'Verify macro exposure');
+ assert.equal(list[2].macroEvidence[0].url,'https://example.com/rbi');
+ assert.doesNotMatch(JSON.stringify(list),/Private thesis/);
+ assert.equal(rankedDecisions(entries,{now:now+20*86400000})[0].action,'Wait for a current observation');
 });

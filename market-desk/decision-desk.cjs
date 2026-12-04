@@ -1,0 +1,172 @@
+'use strict';
+const large=require('./large-cap-observations.json');
+const equities=require('./equity-observations.json');
+const snapshots=require('./snapshots.json');
+const market=require('./market-context-data.json');
+const {indicators,regression}=require('./public/equity-chart.js');
+
+const dayMs=86400000;
+const chartPeriods=new Set([0,20,60,120]);
+const round=n=>Number.isFinite(n)?Number(n.toFixed(4)):null;
+const istDay=now=>new Date(now+19800000).toISOString().slice(0,10);
+const fault=(status,message)=>Object.assign(new Error(message),{status});
+const safeUrl=url=>typeof url==='string'&&url.startsWith('https://')?url:null;
+const drivers=[
+  {name:'Crude oil',pattern:/\b(crude|brent|wti|oil prices?)\b/i,
+    near:'A sustained crude rise can pressure fuel users and support upstream producers. Check Brent and each company’s pass-through.',
+    long:'Persistent import costs can affect inflation, margins and the current account. Check hedges, tariff resets and sourcing.'},
+  {name:'Interest rates',pattern:/\b(repo|rbi|fed|fomc|monetary policy|interest rates?|bond yields?)\b/i,
+    near:'Check the RBI decision and government bond yields. Rate surprises can move lenders, rate-sensitive equities and debt-fund NAVs.',
+    long:'Funding costs, floating-rate debt, credit growth and portfolio duration determine sensitivity over multiple quarters.'},
+  {name:'Indian rupee',pattern:/\b(rupee|inr|usd.inr)\b/i,
+    near:'A weaker INR can raise import costs. Exporter benefits depend on hedges, invoicing currency and overseas expenses.',
+    long:'Persistent FX moves can affect competitiveness and foreign-currency debt service. Verify net currency exposure in filings.'}
+];
+
+function macroContext(feed,now){
+  const valid=(feed?.items||[]).filter(item=>{
+    const age=now-Date.parse(item.published);
+    return age>=0&&age<=3*dayMs&&item.title&&safeUrl(item.url);
+  }).sort((a,b)=>Date.parse(b.published)-Date.parse(a.published));
+  return drivers.map(({name,pattern,near,long})=>({
+    name,near,long,headlines:valid.filter(item=>pattern.test(item.title)).slice(0,3)
+      .map(({title,publisher,published,url})=>({title,publisher,published,url}))
+  }));
+}
+
+function savedSeries(entry,kind,bars,cachedQuote){
+  const {symbol}=entry;
+  if(kind==='fund'){
+    const fund=market.funds[symbol],snapshot=snapshots.fund[symbol];
+    if(cachedQuote?.history?.length&&cachedQuote.history.at(-1).date>=(fund?.history.at(-1)?.[0]||snapshot?.history?.at(-1)?.date||'')){
+      return {rows:cachedQuote.history,source:cachedQuote.source,url:safeUrl(cachedQuote.url)};
+    }
+    return {source:fund?'AMFI / MFAPI NAV history':snapshot?.source,
+      url:fund?'https://api.mfapi.in/mf/'+symbol:safeUrl(snapshot?.url),
+      rows:fund?fund.history.map(([date,close])=>({date,close})):snapshot?.history||[]};
+  }
+  const stored=large.closes[symbol],snapshot=equities.stock[symbol]||snapshots.stock[symbol];
+  const nse=bars(symbol),cached=cachedQuote?.history||[];
+  const snapshotDate=snapshot?.history?.at(-1)?.date||'',storedDate=stored?.rows.at(-1)?.[0]||'';
+  const cachedDate=cached.at(-1)?.date||'',nseDate=nse.at(-1)?.date||'';
+  if(cached.length&&cachedDate>nseDate&&cachedDate>=storedDate&&cachedDate>=snapshotDate){
+    return {rows:cached,source:cachedQuote.source,url:safeUrl(cachedQuote.url)};
+  }
+  if(nse.length&&nseDate>=storedDate&&nseDate>=snapshotDate){
+    return {rows:nse,source:'NSE daily reports',url:'https://www.nseindia.com/all-reports'};
+  }
+  if(stored&&String(stored.rows.at(-1)?.[0])>=String(snapshot?.history?.at(-1)?.date||'')){
+    return {rows:stored.rows.map(([date,close])=>({date,close})),source:'Saved Yahoo Finance closes',url:safeUrl(stored.source)};
+  }
+  return {rows:snapshot?.history||[],source:snapshot?.source,url:safeUrl(snapshot?.url)};
+}
+
+function relevantDrivers(kind,exposure){
+  if(!exposure)return [];
+  const names=[];
+  if(kind==='fund'){
+    if(/debt|bond|gilt|duration|money market|banking/i.test(exposure))names.push('Interest rates');
+    if(/international|global|overseas/i.test(exposure))names.push('Indian rupee');
+  }else{
+    if(/oil|gas|energy|aviation|airline|paint|chemicals/i.test(exposure))names.push('Crude oil');
+    if(/bank|financial|realty|finance|capital markets/i.test(exposure))names.push('Interest rates');
+    if(/technology|software|IT services|pharma|export/i.test(exposure))names.push('Indian rupee');
+  }
+  return names;
+}
+
+function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,cache=new Map(),macro=[],now=Date.now()}={}){
+  const today=istDay(now), instruments=new Map();
+  for(const entry of entries){
+    if(entry.kind!=='Watchlist')continue;
+    const kind=entry.instrument||(/^\d{5,7}$/.test(entry.symbol)?'fund':'stock');
+    const key=kind+':'+entry.symbol;
+    if(!instruments.has(key)||entry.holding)instruments.set(key,{...entry,instrument:kind});
+  }
+  const freshMacro=new Map(macro.filter(driver=>driver.headlines.length).map(driver=>[driver.name,driver.headlines[0]]));
+  return [...instruments.values()].map(entry=>{
+    const {symbol,instrument:kind}=entry,holding=entry.holding===true;
+    const series=savedSeries(entry,kind,bars,cache.get(kind+':'+symbol));
+    const computed=indicators(series.rows),last=computed.at(-1),lookback=computed.at(-21);
+    const age=last?(Date.parse(today)-Date.parse(last.date))/dayMs:Infinity;
+    const stale=!Number.isFinite(age)||age<0||age>7;
+    const move=lookback&&lookback.close>0?round(100*(last.close/lookback.close-1)):null;
+    const metadata=lookup(kind,symbol);
+    const sector=kind==='stock'?large.companies[symbol]?.sector:metadata?.category;
+    const setup=kind==='stock'?signal(symbol):null;
+    const trigger=setup?.session===last?.date?setup?.matches?.[0]?.level:null;
+    const level=round(trigger);
+    let decision={priority:holding?60:20,action:'Wait for a current observation',
+      reason:last?'The latest saved observation is over seven calendar days old.':'No local daily observations are available for this instrument.',
+      risk:'A stale or missing price can hide a material move.',
+      invalidation:'Reassess after a verified close or NAV dated within seven calendar days.'};
+    if(!stale){
+      if(holding&&kind==='stock'&&move!==null&&move<=-5){
+        decision={priority:90,action:'Review holding risk',reason:'The saved equity close fell at least 5% over 20 sessions.',
+          risk:'Check corporate actions, liquidity and whether the original thesis still holds.',
+          invalidation:'Reassess if the 20-session decline narrows to less than 5% on current closes.'};
+      }else if(level!==null&&level>0){
+        decision={priority:holding?80:70,action:'Watch the breakout trigger',reason:'The local NSE scan found a setup on the latest saved bar ('+setup.volumeRatio+'× average volume).',
+          risk:'A false break or a coming event can reverse the move.',
+          invalidation:'Check whether subsequent closes hold above ₹'+level+'. A close back below it invalidates the watch.'};
+      }else if(holding&&kind==='fund'&&move!==null&&move<=-5){
+        decision={priority:85,action:'Review fund exposure',reason:'The saved NAV fell at least 5% over 20 observations.',
+          risk:'Compare with the scheme benchmark and confirm category, duration or concentration from the latest factsheet.',
+          invalidation:'Reassess once updated NAVs and the benchmark comparison explain the drawdown.'};
+      }else{
+        decision={priority:holding?50:30,action:holding?'Review at the next update':'Keep on watch',
+          reason:kind==='fund'?'A recent NAV is available for comparison.':'The current local bars did not trigger a priority rule.',
+          risk:kind==='fund'?'NAV alone omits scheme exposures and benchmark context.':'Check results dates, corporate actions and macro sensitivity.',
+          invalidation:kind==='fund'?'Reassess after a factsheet change or a new drawdown.':'Reassess after a fresh setup or a material change in the 20-session move.'};
+      }
+    }
+    if(last&&age<0)decision.reason='The saved observation is dated after today. Verify the timestamp.';
+    const exposure=sector?String(sector):null;
+    const related=relevantDrivers(kind,exposure).filter(driver=>freshMacro.has(driver));
+    const macroEvidence=related.map(driver=>({driver,...freshMacro.get(driver)}));
+    if(!stale&&related.length&&decision.priority<=50){
+      decision={priority:holding?65:40,action:'Verify macro exposure',
+        reason:related.join(' and ')+' made recent headlines. The instrument category suggests a way the event could matter.',
+        risk:'Category is a first check. Company hedges, costs and portfolio exposures can change the actual effect.',
+        invalidation:'Drop the macro flag if the latest filing or factsheet shows immaterial exposure.'};
+    }
+    return {symbol,kind,name:metadata?.name||entry.note||symbol,holding,exposure,macroEvidence,...decision,
+      evidence:last?{date:last.date,close:last.close,move,rsi:kind==='stock'?round(last.rsi):null,source:series.source,url:series.url}:null};
+  }).sort((a,b)=>b.priority-a.priority||a.symbol.localeCompare(b.symbol)||a.kind.localeCompare(b.kind));
+}
+
+function chartRequest(body){
+  const {symbol,period,anchors=[],through}=body||{};
+  if(typeof symbol!=='string'||!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(symbol)||!chartPeriods.has(period)||
+      !Array.isArray(anchors)||anchors.length>2||new Set(anchors).size!==anchors.length||
+      anchors.some(date=>typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))||
+      (through!==undefined&&(typeof through!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(through)))){
+    throw fault(400,'Choose an equity, a chart period and up to two different highlighted sessions.');
+  }
+  return {symbol,period,anchors,through};
+}
+
+function chartEvidence({symbol,period,anchors,through},quote){
+  let history=quote.history;
+  if(through!==undefined){
+    const index=history.findIndex(row=>row.date===through);
+    if(index<0)throw fault(422,'The chart observations changed. Reload the ticker and try again.');
+    history=history.slice(0,index+1);
+  }
+  const computed=indicators(history);
+  const rows=period?computed.slice(-period):computed;
+  if(rows.length<2)throw fault(422,'At least two dated closes are needed for chart research.');
+  const fit=regression(rows),last=rows.at(-1),first=rows[0];
+  const highlight=anchors.map(date=>{
+    const row=rows.find(r=>r.date===date);
+    if(!row)throw fault(422,'A highlighted date falls outside the selected chart period.');
+    const {close,rsi,volume}=row;
+    return {date,close,rsi:round(rsi),volume:round(volume)};
+  });
+  return {symbol,period:period||'All',sessions:rows.length,firstDate:first.date,lastDate:last.date,
+    firstClose:first.close,lastClose:last.close,returnPct:round(100*(last.close/first.close-1)),rsi14:round(last.rsi),
+    sma20:round(last.sma20),sma50:round(last.sma50),slopeInrPerSession:round(fit.slope),rSquared:round(fit.r2),
+    residualDeviationInr:round(fit.deviation),highlight,source:quote.source,url:safeUrl(quote.url)};
+}
+
+module.exports={rankedDecisions,macroContext,chartRequest,chartEvidence};

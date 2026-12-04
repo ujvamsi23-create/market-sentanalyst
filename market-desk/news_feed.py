@@ -1,5 +1,6 @@
 """Read dated public Indian market headlines from Google News RSS."""
 import json
+import sys
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
@@ -8,10 +9,10 @@ from xml.etree import ElementTree
 import requests
 
 
-def headlines():
+def headlines(query):
     response = requests.get(
         "https://news.google.com/rss/search",
-        params={"q": "(NSE OR Nifty OR RBI OR SEBI) India markets when:3d",
+        params={"q": query,
                 "hl": "en-IN", "gl": "IN", "ceid": "IN:en"},
         timeout=8,
     )
@@ -33,4 +34,7 @@ def headlines():
 
 
 if __name__ == "__main__":
-    print(json.dumps(headlines()))
+    query = "(NSE OR Nifty OR RBI OR SEBI) India markets when:3d"
+    if sys.argv[1:] == ["macro"]:
+        query = "(Brent OR crude OR repo OR RBI OR FOMC OR rupee OR INR OR bond yields) India markets when:3d"
+    print(json.dumps(headlines(query)))

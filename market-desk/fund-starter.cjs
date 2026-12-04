@@ -1,0 +1,29 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
+const preferred=['Mid Cap','Small Cap','Flexi Cap'];
+const source='https://portal.amfiindia.com/spages/NAVAll.txt';
+
+function starterCatalogue(master){
+  const groups=new Map();
+  for(const [code,name,amc,category,plan,option] of master.rows){
+    if(!category||!/^\d{5,7}$/.test(String(code))||! /\bdirect\b/i.test(plan||name)||
+       !/\bgrowth\b/i.test(option||name)||/\b(?:index|etfs?)\b/i.test(category+' '+name))continue;
+    const equity=/^Equity Schemes?\s*-\s*(.+)$/i.exec(category);
+    const normalized=equity?equity[1].replace(/\s+Fund$/i,'').trim():category.trim();
+    const group=normalized.startsWith('ELSS')?'ELSS':normalized;
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push({code:String(code),name,amc,navDate:null,metrics:{},categoryReturn:null,source,
+      status:'unverified',failed:[],missing:['Verified scheme metrics']});
+  }
+  const sortKey=name=>preferred.includes(name)?preferred.indexOf(name):preferred.length;
+  const segments=[...groups.entries()].sort((a,b)=>sortKey(a[0])-sortKey(b[0])||a[0].localeCompare(b[0]))
+    .map(([name,others])=>({name,total:others.length,covered:0,unknown:others.length,average:null,ranked:[],others}));
+  return {asOf:master.asOf,starter:true,segments};
+}
+
+let bundled;
+function bundledCatalogue(){
+  if(!bundled)bundled=starterCatalogue(JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'amfi-directory.json.gz')))));
+  return bundled;
+}
+module.exports={starterCatalogue,bundledCatalogue};

@@ -4,6 +4,7 @@ const {execFile}=require('node:child_process'),{promisify}=require('node:util');
 const run=promisify(execFile);
 const read=file=>JSON.parse(zlib.gunzipSync(fs.readFileSync(file)));
 const normalize=value=>String(value||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,' ').trim();
+const facetKeys=['plan','option','category','amc'];
 const fallback=require('../stock-research/market-data.json');
 const stockMaster={asOf:fallback.universeDate,rows:fallback.companies.map(r=>[r.symbol,r.name||r.symbol])};
 function catalog(data,kind){
@@ -12,24 +13,31 @@ function catalog(data,kind){
     const option=/idcw|income distribution|dividend/i.test(optionText||name)?'IDCW':/\bgrowth\b/i.test(optionText||name)?'Growth':'Other';
     return {code,name,amc,category,plan,option,kind,text:normalize([code,name,amc,category,planText,optionText].join(' ')),title:normalize(name)};
   });
-  return {items,asOf:data.asOf,categories:[...new Set(items.map(r=>r.category).filter(Boolean))].sort(),amcs:[...new Set(items.map(r=>r.amc).filter(Boolean))].sort()};
+  return {items,byCode:new Map(items.map(({text,title,...row})=>[row.code,row])),asOf:data.asOf,categories:[...new Set(items.map(r=>r.category).filter(Boolean))].sort(),amcs:[...new Set(items.map(r=>r.amc).filter(Boolean))].sort()};
 }
 function search(data,params){
   const q=normalize(String(params.q||'').slice(0,120)),words=q.split(' ').filter(Boolean);
   const codes=new Set(String(params.codes||'').split(',').slice(0,25));
-  const filters=['plan','option','category','amc'].filter(k=>params[k]);
+  const filters=facetKeys.filter(k=>params[k]);
+  const facets=Object.fromEntries(facetKeys.map(k=>[k,new Map()]));
   const hits=[];
   for(const r of data.items){
-    if(filters.some(k=>r[k]!==params[k]))continue;
     if(codes.size>1||!codes.has('')){if(!codes.has(r.code))continue;}
     if(!words.every(w=>r.text.includes(w)))continue;
+    const misses=filters.filter(k=>r[k]!==params[k]);
+    for(const key of misses.length===0?facetKeys:misses.length===1?misses:[]){
+      if(r[key])facets[key].set(r[key],(facets[key].get(r[key])||0)+1);
+    }
+    if(misses.length)continue;
     const symbol=normalize(r.code);
     const score=symbol===q?0:r.title===q?1:symbol.startsWith(q)?2:r.title.startsWith(q)?3:r.title.includes(q)?4:5;
     hits.push({r,score});
   }
   hits.sort((a,b)=>a.score-b.score||a.r.name.localeCompare(b.r.name)||a.r.code.localeCompare(b.r.code));
   const offset=Math.max(0,Math.min(hits.length,parseInt(String(params.offset),10)||0)),end=offset+40;
-  return {items:hits.slice(offset,end).map(({r:{text,title,...row}})=>row),total:hits.length,next:end<hits.length?end:null,asOf:data.asOf,categories:data.categories,amcs:data.amcs};
+  const options=Object.fromEntries(facetKeys.map(k=>[k,[...facets[k]].sort(([a],[b])=>a.localeCompare(b)).map(([value,count])=>({value,count}))]));
+  return {items:hits.slice(offset,end).map(({r:{text,title,...row}})=>row),total:hits.length,next:end<hits.length?end:null,
+    asOf:data.asOf,categories:data.categories,amcs:data.amcs,facets:options};
 }
 function createDirectory(){
   const seeded={stock:stockMaster,fund:read(path.join(__dirname,'amfi-directory.json.gz'))};
@@ -55,6 +63,6 @@ function createDirectory(){
     if(!['stock','fund'].includes(params.kind))throw Object.assign(Error('Choose equities or funds.'),{status:400});
     return search(data[params.kind],params);
   }
-  return {find,refresh};
+  return {find,refresh,lookup:(kind,code)=>data[kind]?.byCode.get(code)};
 }
 module.exports={createDirectory,catalog,search};

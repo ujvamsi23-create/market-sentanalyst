@@ -58,7 +58,8 @@ test('Fund windows preserve missing observations and omit annualized volatility 
 
 test('Concurrent requests coalesce the same fund lookup', async t => {
   let hits = 0;
-  const api = loadContext(t, async () => {
+  const api = loadContext(t, async url => {
+    if (!url.includes('api.mfapi.in')) throw Error('scheme publisher offline');
     hits++;
     return {ok:true,json:async () => ({meta:{scheme_code:123456,fund_house:'Example AMC'},
       data:[{date:'05-01-2025',nav:'110'},{date:'05-12-2024',nav:'100'}]})};

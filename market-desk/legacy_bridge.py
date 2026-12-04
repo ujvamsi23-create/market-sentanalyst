@@ -3,6 +3,8 @@ import json
 import os
 import shutil
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent / 'stock-research'
@@ -36,6 +38,8 @@ def dispatch(action, body):
         return {'tools': app.NSEClient(body.get('server','live')).tools()}
     if body.pop('_token', '') != app.TOKEN:
         raise ValueError('Refresh the scorer page and retry.')
+    if action == 'score':
+        return app.refresh_company(body.get('symbol', ''))
     if action == 'scan':
         tickers = body.get('symbols', app.load_data()['universe'])
         if not isinstance(tickers, list):
@@ -54,11 +58,21 @@ def dispatch(action, body):
         return client.rpc('tools/call', {'name': tool, 'arguments': args})
     raise ValueError('Unknown action')
 
-print(json.dumps({'ready': True}), flush=True)
-for line in sys.stdin:
-    message = json.loads(line)
+output_lock = threading.Lock()
+
+def respond(message):
     try:
         result = {'value': dispatch(message['action'], message.get('value') or {})}
     except Exception as exc:
         result = {'error': str(exc)[:500], 'status': 400 if isinstance(exc, ValueError) else 502}
-    print(json.dumps({'id': message['id'], **result}, allow_nan=False), flush=True)
+    with output_lock:
+        print(json.dumps({'id': message['id'], **result}, allow_nan=False), flush=True)
+
+print(json.dumps({'ready': True}), flush=True)
+with ThreadPoolExecutor(max_workers=4) as pool:
+    for line in sys.stdin:
+        message = json.loads(line)
+        if message['action'] == 'score':
+            pool.submit(respond, message)
+        else:
+            respond(message)

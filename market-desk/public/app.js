@@ -1,13 +1,14 @@
 'use strict';
 const h=React.createElement,{useState:state,useEffect:effect,useRef:ref}=React;
-const tabs=['Morning','Stocks','Scorer','Funds','Swing','Options','Watchlist','Notebook','Account'];
+const tabs=['Morning','AIDesk','Stocks','Scorer','Funds','Swing','Options','Watchlist','Notebook','Account'];
 
 const sections = {
   Morning:['Morning wire','Market intelligence','The overnight news, benchmark moves and swing setups to review before the opening bell.'],
+  AIDesk:['AI desk','Decision desk','Review research priorities for your saved instruments and follow the macro evidence.'],
   Calculator:['Scenario calculator','Portfolio tools','Compare compounding and borrowing across two editable scenarios.'],
   Stocks: ['Equity tape', 'NSE equities', 'Explore a ticker, its daily closes and the source behind each quote.'],
   Scorer: ['Signal lab', 'Fundamental research', 'Measure financial growth, test long-term trends and screen the equity universe.'],
-  Funds: ['Fund explorer', 'Mutual funds', 'Find a scheme by name or AMFI code and explore its published NAV history.'],
+  Funds: ['Fund explorer', 'Mutual funds', 'Find schemes by name or AMFI code, explore NAV history, and compare active plans by category.'],
   Swing: ['Swing desk', 'Technical research', 'Inspect daily indicators and size a position against your stop.'],
   Options: ['Payoff studio', 'Derivatives', 'Build up to four legs and explore the gross payoff across expiry prices.'],
   Watchlist: ['Watchlist','Private notebook','Your saved equities and funds on this computer.'],
@@ -16,6 +17,7 @@ const sections = {
 };
 const iconPaths = {
   Morning:'M3 16h18M6 14a6 6 0 0 1 12 0M12 2v3M3 6l2 2m16-2-2 2M4 20h16',
+  AIDesk:'M4 19V5h16v14H4zM8 9h8M8 13h5M8 16h3',
   Stocks:'M3 18h18M5 15l5-6 4 3 6-8', Scorer:'M3 17l4-1 3-12 4 16 3-10 4-2',
   Funds:'M4 8l8-5 8 5v2H4zM6 12v6m6-6v6m6-6v6M3 21h18',
   Swing:'M5 4v15m7-17v15m7-11v15M3 8h4v6H3zM10 5h4v6h-4zM17 12h4v5h-4z',
@@ -90,7 +92,7 @@ function Market({fund=false,swing=false,watch,entries=[],initialSymbol}){
  h(InstrumentPicker,{key:fund?'fund':'stock',kind:fund?'fund':'stock',label:fund?'Find a mutual fund':'Find an equity',filters:fund,value:info.query,onChange:info.Q,onPick:r=>{N('');info.load(r.code);}}),
  h('div',{className:'tools'},button('Refresh quote',()=>info.load(info.requested),'pill',{disabled:info.busy})),
  h('label',{className:'check'},h('input',{type:'checkbox',checked:auto,onChange:e=>A(e.target.checked)}),fund?'Refresh hourly while open':'Refresh every minute while open'),h('div',{className:'tools'},shortcuts.map(x=>h('button',{className:'pill',key:x,onClick:()=>{info.load(x);N('');}},x))),msg(info.error),
- data?h('div',null,h('h3',null,data.name),h('div',{className:'stats'},stat(fund?'NAV per unit':'Price','₹'+(fund?navFmt(data.price):fmt(data.price))),stat('Daily change',stats.change==null?'—':fmt(stats.change)+'%')),h('p',null,h('strong',null,data.delivery),' · ',dateLabel(data.asOf)),h('p',{className:'muted'},h('a',{href:data.url,target:'_blank',rel:'noreferrer'},data.source)),h(fund?DeskCharts.PriceHistory:EquityChart.Chart,{key:data.symbol,rows:data.history,fund}),h('details',null,h('summary',null,'Latest observations'),table(['Date','₹ per '+(fund?'unit':'share')],data.history.slice(-10).reverse().map(x=>[x.date,fund?navFmt(x.close):fmt(x.close)]))),h('div',{className:'tools'},button(entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)?'Saved to watchlist':'Add to watchlist',async()=>{try{await watch(data.symbol,data.name,fund?'fund':'stock');N('Saved on this device.');}catch(x){N(x.message);}},'pill',{disabled:entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)})),msg(note)):null),
+ data?h('div',null,h('h3',null,data.name),h('div',{className:'stats'},stat(fund?'NAV per unit':'Price','₹'+(fund?navFmt(data.price):fmt(data.price))),stat('Daily change',stats.change==null?'—':fmt(stats.change)+'%')),h('p',null,h('strong',null,data.delivery),' · ',dateLabel(data.asOf)),h('p',{className:'muted'},h('a',{href:data.url,target:'_blank',rel:'noreferrer'},data.source)),h(fund?DeskCharts.PriceHistory:EquityChart.Chart,{key:data.symbol,rows:data.history,fund,signal:data.signal,symbol:data.symbol}),h('details',null,h('summary',null,'Latest observations'),table(['Date','₹ per '+(fund?'unit':'share')],data.history.slice(-10).reverse().map(x=>[x.date,fund?navFmt(x.close):fmt(x.close)]))),h('div',{className:'tools'},button(entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)?'Saved to watchlist':'Add to watchlist',async()=>{try{await watch(data.symbol,data.name,fund?'fund':'stock');N('Saved on this device.');}catch(x){N(x.message);}},'pill',{disabled:entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)})),msg(note)):null),
  swing?card('Trend indicators',h('p',{className:'muted'},'Calculated from available, unadjusted daily closes. Corporate actions can distort comparisons.'),stats?h('div',null,h('div',{className:'stats'},stat('20-session SMA',fmt(stats.sma20)),stat('50-session SMA',fmt(stats.sma50)),stat('14-session RSI',fmt(stats.rsi))),h('p',null,'Observations: '+data.history.length+' · Last dated close: '+data.history.at(-1).date)):msg(info.busy?'Loading history…':'Price history unavailable.')):null),
  h(Research.Profile,{key:info.requested,symbol:info.requested,fund,swing}),swing?h(Sizes):null);
 }
@@ -108,7 +110,7 @@ function Watchlist({book,update,inspect}){
  return card('My watchlist',h('div',{className:'tools'},['stock','fund'].map(k=>button(k==='stock'?'Equities':'Funds',()=>K(k),'pill',{key:k,'aria-pressed':kind===k}))),
  h(InstrumentPicker,{key:kind,kind,label:'Find an instrument to add',filters:kind==='fund',privateSearch:true,onPick:r=>act(()=>update('save',{kind:'Watchlist',symbol:r.code,note:r.name,instrument:r.kind}))}),
  msg(error),h('small',{className:'muted'},rows.length+' saved · private to this account on this device'),
- rows.length?table(['Instrument','Symbol / code','Actions'],rows.map(r=>[r.note||r.symbol,r.symbol,h('div',{className:'tools'},button('Open',()=>inspect(r.symbol,r.instrument||(/^\\d{5,7}$/.test(r.symbol)?'fund':'stock')),'pill'),button('Remove',()=>act(()=>update('remove',{id:r.id})),'pill',{disabled:busy}))])):h('p',null,'Select a search result to add your first instrument.'));
+ rows.length?table(['Instrument','Symbol / code','Holding','Actions'],rows.map(r=>[r.note||r.symbol,r.symbol,h('label',{className:'check'},h('input',{type:'checkbox',checked:r.holding===true,disabled:busy,'aria-label':'I hold '+r.symbol,onChange:e=>{const holding=e.target.checked;act(()=>update('holding',{id:r.id,holding}));}}),r.holding?'Held':'Watch only'),h('div',{className:'tools'},button('Open',()=>inspect(r.symbol,r.instrument||(/^\d{5,7}$/.test(r.symbol)?'fund':'stock')),'pill'),button('Remove',()=>act(()=>update('remove',{id:r.id})),'pill',{disabled:busy}))])):h('p',null,'Select a search result to add your first instrument.'));
 }
 function Notebook({book,update}){
  const [kind,K]=state('Watchlist'),[symbol,S]=state(''),[note,N]=state(''),[err,E]=state(''),[busy,B]=state(false);
@@ -143,12 +145,13 @@ function ScorerSection(){
     h('iframe',{ref:frame,title:'Parallax scoring instruments',src:'/scorer/?view=desk#growth',className:'lab-frame',onLoad:fit}),
     h('div',{className:'lab-links'},h('a',{href:standalone,target:'_blank',rel:'noopener'},'Open lab in a new tab'),h('a',{href:'/scorer/rulebook.md',target:'_blank',rel:'noopener'},'Read methodology')));
 }
-const sectionPaths={Watchlist:'watchlist',Morning:'morning-wire',Calculator:'calculator',Stocks:'equity-tape',Scorer:'signal-lab',Funds:'fund-explorer',Swing:'swing-desk',Options:'payoff-studio',Notebook:'field-notes',Account:'system-console'};
+const sectionPaths={Watchlist:'watchlist',Morning:'morning-wire',AIDesk:'ai-desk',Calculator:'calculator',Stocks:'equity-tape',Scorer:'signal-lab',Funds:'fund-explorer',Swing:'swing-desk',Options:'payoff-studio',Notebook:'field-notes',Account:'system-console'};
 function sectionFromAddress(){
   return Object.keys(sectionPaths).find(name=>'#'+sectionPaths[name]===window.location.hash);
 }
 function App(){
- const [ticker,setTicker]=state('TCS'),[scheme,setScheme]=state('119018');
+ const [ticker,setTicker]=state('TCS'),[scheme,setScheme]=state('119018'),[schemeRequest,setSchemeRequest]=state(0);
+ const schemePanel=ref(null),focusScheme=ref(false);
  const [user,U]=state(null),[ready,R]=state(false),[tab,T]=state('Stocks'),[book,B]=state(null),[error,E]=state('');
  const identity=ref(user);identity.current=user;
  function out(){identity.current=null;setTicker('TCS');setScheme('119018');U(null);B(null);E('');T('Stocks');}
@@ -170,13 +173,24 @@ function App(){
  const watch=(symbol,note,instrument)=>update('save',{kind:'Watchlist',symbol,note,instrument});
 
  const view=sections[tab]||sections.Stocks;
- const inspect=s=>{setTicker(s);openSection('Stocks');};
+ function focusFundPanel(){schemePanel.current?.focus();schemePanel.current?.scrollIntoView({block:'start'});}
+ function showScheme(code){focusScheme.current=true;setScheme(code);setSchemeRequest(i=>i+1);}
+ effect(()=>{
+   if(tab!=='Funds'||!focusScheme.current)return;
+   focusScheme.current=false;focusFundPanel();
+ },[tab,schemeRequest]);
+ const inspect=(s,k)=>{if(k==='fund'){showScheme(s);openSection('Funds');}else{setTicker(s);openSection('Stocks');}};
  const shortlist=()=>h(Research.Shortlist,{inspect});
  const screens={
+   AIDesk:()=>h(DecisionDesk.Page,{revision:book.revision,inspect,openWatchlist:()=>openSection('Watchlist')}),
    Morning:()=>h(React.Fragment,null,h(Research.Morning),h(Research.Patterns,{inspect}),shortlist()), Calculator:()=>h(StrategyTools.Calculator),
-   Stocks:()=>h(Market,{key:'equity',watch,entries:book.entries,initialSymbol:ticker}), Funds:()=>h(Market,{key:'fund',fund:true,watch,entries:book.entries,initialSymbol:scheme}),
+   Stocks:()=>h(Market,{key:'equity',watch,entries:book.entries,initialSymbol:ticker}), Funds:()=>h(React.Fragment,null,
+     h('div',{className:'tools fund-jump'},button('Find an individual scheme',focusFundPanel,'pill')),
+     h(Research.FundComparison,{inspect:showScheme}),
+     h('section',{ref:schemePanel,tabIndex:-1,'aria-label':'Individual scheme',className:'fund-profile-panel'},
+       h(Market,{key:'fund/'+schemeRequest,fund:true,watch,entries:book.entries,initialSymbol:scheme}))),
    Swing:()=>h(React.Fragment,null,h(Research.Patterns,{inspect}),shortlist(),h(Market,{key:'swing',swing:true,watch,entries:book.entries,initialSymbol:ticker})), Options:()=>h(React.Fragment,null,h(StrategyTools.Monthlies),h(Research.OptionsResearch),h(Options)), Scorer:()=>h(ScorerSection),
-   Watchlist:()=>h(Watchlist,{book,update,inspect:(s,k)=>{if(k==='fund'){setScheme(s);openSection('Funds');}else{setTicker(s);openSection('Stocks');}}}),
+   Watchlist:()=>h(Watchlist,{book,update,inspect}),
    Notebook:()=>h(Notebook,{book,update}), Account:()=>h(Account,{user,book,update,onExit})
  };
  let body;

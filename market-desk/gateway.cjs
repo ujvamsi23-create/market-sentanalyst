@@ -4,12 +4,38 @@ const legacy=path.resolve(__dirname,'../stock-research'),assets=path.join(__dirn
 function gateway(services,mode){
  const app=express();app.disable('x-powered-by');
  const api=(fn)=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
- const research=require('./gemini.cjs').createResearchSessions({verify:t=>services.identity.call('me',{token:t})});
+ const localAI=require('./local-ai.cjs').createLocalAI();
+ const publicAI=Symbol('public morning research');
+ const research=require('./gemini.cjs').createResearchSessions({
+  verify:t=>t===publicAI?true:services.identity.call('me',{token:t}),generate:localAI.generate
+ });
+ async function modelSession(token,user){
+  const status=await localAI.status();
+  if(!status.ready)return status;
+  research.localSession(publicAI,{username:'public morning research',expires:Infinity},status.model,true);
+  if(user)research.localSession(token,user,status.model);
+  return status;
+ }
+ async function requireModel(req){
+  const status=await modelSession(token(req),req.user);
+  if(!status.ready)throw Object.assign(Error(status.message),{status:503});
+  return token(req);
+ }
+ async function aiStatus(){
+  const status=await modelSession();
+  return {...research.status(publicAI),...status,connected:status.ready,auto:true};
+ }
  const releaseStatus=require('./release-status.cjs').createReleaseMonitor();
- const {tickMorning,openingDigest}=require('./research-news.cjs');
+ const {tickMorning,openingDigest,macroHeadlines}=require('./research-news.cjs');
+ const {rankedDecisions,macroContext,chartRequest,chartEvidence}=require('./decision-desk.cjs');
+ const {cachedQuote}=require('./feeds.cjs');
  const directory=require('./instruments.cjs').createDirectory();
- const patterns=require('./patterns.cjs').createPatterns();
- const advance=()=>{directory.refresh();return Promise.allSettled([tickMorning(),research.tick(patterns.status())]);};
+ const {scanFundamentals}=require('./equity-research.cjs');
+ const fundComparison=require('./fund-comparison.cjs').createFundComparison();
+ const patterns=require('./patterns.cjs').createPatterns(now=>scanFundamentals(services,now));
+ const advance=async()=>{directory.refresh();return Promise.allSettled([
+  tickMorning(),modelSession().then(status=>status.ready&&research.tick(patterns.status()))
+ ]);};
  const schedule=setInterval(advance,30000);schedule.unref();
  const token=req=>/(?:^|;\s*)desk_sid=([a-f0-9]{64})(?=;|$)/.exec(req.headers.cookie||'')?.[1]||'';
  app.use((req,res,next)=>{
@@ -30,6 +56,8 @@ function gateway(services,mode){
  }));
  app.use(['/api','/scorer'],(req,res,next)=>services.identity.call('me',{token:token(req)}).then(user=>{req.user=user;next();},next));
  app.get('/api/instruments',api(async(req,res)=>res.json(directory.find(req.query))));
+ app.get('/api/research/fund-comparison', (req,res)=>res.json(fundComparison.status()));
+ app.post('/api/research/fund-comparison/refresh',(req,res)=>res.json(fundComparison.refresh()));
  app.get('/api/research/patterns',api(async(req,res)=>res.json(patterns.status())));
  app.get('/api/releases',api(async(req,res)=>res.json(await releaseStatus())));
  app.get('/api/me',(req,res)=>res.json(req.user));
@@ -38,33 +66,45 @@ function gateway(services,mode){
   if(req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
   next();
  });
- app.get('/api/ai/session',(req,res)=>res.json(research.status(token(req))));
- app.post('/api/ai/connect',api(async(req,res)=>{
-  const key=req.body.key;delete req.body.key;
-  const session=await research.connect(token(req),req.user,key,req.body.auto===true);
-  if(session.auto)void research.run(token(req)).catch(()=>{});
-  res.json(research.status(token(req)));
- }));
- app.post('/api/ai/disconnect',(req,res)=>{research.forget(token(req));res.json({connected:false});});
- app.post('/api/ai/schedule',api(async(req,res)=>{
-  const session=research.schedule(token(req),req.body.auto);
-  if(session.auto)void research.run(token(req)).catch(()=>{});
-  res.json(research.status(token(req)));
- }));
+ app.get('/api/ai/session',api(async(req,res)=>res.json(await aiStatus())));
  app.post('/api/ai/brief',api(async(req,res)=>{
-  const preview=await research.run(token(req),true);
-  res.json({...research.status(token(req)),preview});
+  await requireModel(req);
+  const preview=await research.run(publicAI,true);
+  res.json({...await aiStatus(),preview});
  }));
  async function instrumentEvidence(topic,symbol){
   if(topic==='fund'){
     const d=await require('./market-context.cjs').fundProfile(symbol);
-    return {name:d.name,asOf:d.asOf,returns:d.returns,risk:d.risk,holdings:d.holdings,portfolioDate:d.portfolioDate,sources:d.sources};
+    return {name:d.name,asOf:d.asOf,plan:d.plan,returns:d.returns,risk:d.risk,holdings:d.holdings,portfolioDate:d.portfolioDate,
+      benchmark:d.benchmark,aumCr:d.aumCr,aumDate:d.aumDate,totalExpenseRatioPct:d.totalExpenseRatioPct,totalExpenseDate:d.totalExpenseDate,
+      baseExpenseRatioPct:d.baseExpenseRatioPct,baseExpenseDate:d.baseExpenseDate,sources:d.sources,gaps:d.gaps};
   }
   const d=await require('./equity-research.cjs').equity(symbol,services);
   return {symbol:d.symbol,name:d.name,asOf:d.asOf,metrics:d.metrics,financials:d.financials.slice(-5),sources:d.sources};
  }
- app.post('/api/ai/search',api(async(req,res)=>res.json(await research.resolveSearch(token(req),req.body.kind,req.body.query,directory.find))));
- app.post('/api/ai/explain',api(async(req,res)=>res.json(await research.explain(token(req),req.body.topic,req.body.symbol,instrumentEvidence))));
+ app.post('/api/ai/search',api(async(req,res)=>res.json(await research.resolveSearch(await requireModel(req),req.body.kind,req.body.query,directory.find))));
+ app.post('/api/ai/explain',api(async(req,res)=>res.json(await research.explain(await requireModel(req),req.body.topic,req.body.symbol,instrumentEvidence))));
+ app.get('/api/ai/decision-desk',api(async(req,res)=>{
+  const now=Date.now();
+  const [book,feed]=await Promise.all([services.notebook.call('list',{owner:req.user.username}),macroHeadlines(now).catch(()=>null)]);
+  const watch=book.entries.filter(entry=>entry.kind==='Watchlist');
+  const cache=new Map(await Promise.all(watch.map(async entry=>{
+   const kind=entry.instrument||(/^\d{5,7}$/.test(entry.symbol)?'fund':'stock');
+   return [kind+':'+entry.symbol,await cachedQuote(kind,entry.symbol)];
+  })));
+  const macro=macroContext(feed,now);
+  const setups=new Map((watch.length?patterns.status().items:[]).map(item=>[item.symbol,item]));
+  res.json({asOf:new Date(now).toISOString(),macro,
+   items:rankedDecisions(watch,{bars:patterns.bars,signal:symbol=>setups.get(symbol),lookup:directory.lookup,cache,macro,now})});
+ }));
+ app.post('/api/ai/macro',api(async(req,res)=>res.json(await research.reviewMacro(await requireModel(req),async()=>{
+  const now=Date.now(),feed=await macroHeadlines(now).catch(()=>null);
+  return {asOf:new Date(now).toISOString(),drivers:macroContext(feed,now)};
+ }))));
+ app.post('/api/ai/chart',api(async(req,res)=>{
+  const selected=chartRequest(req.body);
+  res.json(await research.reviewChart(await requireModel(req),async()=>chartEvidence(selected,await stockQuote(selected.symbol))));
+ }));
  app.get('/api/research/opening',api(async(req,res)=>res.json(await openingDigest())));
  app.get('/api/research/news',api(async(req,res)=>res.json(await require('./research-news.cjs').headlines())));
  app.get('/api/research/indices',api(async(req,res)=>res.json(await require('./market-context.cjs').indices())));
@@ -80,20 +120,23 @@ function gateway(services,mode){
  }));
  app.get('/api/research/shortlist',api(async(req,res)=>res.json(await require('./equity-research.cjs').shortlist(services))));
  app.get('/api/book',api(async(req,res)=>res.json(await services.notebook.call('list',{owner:req.user.username}))));
- for(const action of ['save','remove','preference'])app.post('/api/book/'+action,api(async(req,res)=>{
+ for(const action of ['save','remove','holding','preference'])app.post('/api/book/'+action,api(async(req,res)=>{
   if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
   res.json(await services.notebook.call(action,{...req.body,owner:req.user.username}));
  }));
+ async function stockQuote(symbol){
+  const signal=patterns.signal(symbol),bars=patterns.bars(symbol);
+  const row=await services.feeds.call('stock',{symbol}).catch(e=>{if(!bars.length)throw e;return null;});
+  if(!row){const close=bars.at(-1);return {symbol,name:directory.lookup('stock',symbol)?.name||symbol,
+    signal,history:bars,price:close.close,asOf:close.date,delivery:'Saved NSE daily bars',source:'NSE daily reports',url:'https://www.nseindia.com/all-reports'};}
+  const joined=new Map(row.history.map(r=>[r.date,r]));
+  for(const bar of bars)joined.set(bar.date,bar);
+  return {...row,signal,history:[...joined.values()].sort((a,b)=>a.date.localeCompare(b.date))};
+ }
  app.get('/api/stock',api(async(req,res)=>{
   const symbol=String(req.query.symbol||'').toUpperCase();
   if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(symbol))return res.status(400).json({error:'Invalid NSE ticker.'});
-  const bars=patterns.bars(symbol);
-  const row=await services.feeds.call('stock',{symbol}).catch(e=>{if(!bars.length)throw e;return null;});
-  if(!row){const close=bars.at(-1);return res.json({symbol,name:directory.find({kind:'stock',codes:symbol}).items[0]?.name||symbol,
-    history:bars,price:close.close,asOf:close.date,delivery:'Saved NSE daily bars',source:'NSE daily reports',url:'https://www.nseindia.com/all-reports'});}
-  const joined=new Map(row.history.map(r=>[r.date,r]));
-  for(const bar of bars)if(!Number.isFinite(joined.get(bar.date)?.open))joined.set(bar.date,bar);
-  res.json({...row,history:[...joined.values()].sort((a,b)=>a.date.localeCompare(b.date))});
+  res.json(await stockQuote(symbol));
  }));
  for(const action of ['fund','search'])app.get('/api/'+action,api(async(req,res)=>res.json(await services.feeds.call(action,{symbol:req.query.symbol,q:req.query.q}))));
  app.get('/scorer/',(req,res)=>{
@@ -103,7 +146,7 @@ function gateway(services,mode){
  });
  app.get('/scorer/rulebook.md',(req,res)=>res.type('text/plain').sendFile(path.join(__dirname,'rulebook.md')));
  for(const action of ['status','dataset','diagnose','nse-tools'])app.get('/scorer/api/'+action,api(async(req,res)=>res.json(await services.scorer.call(action,{server:req.query.server}))));
- for(const action of ['universe','scan','stop','nse-call'])app.post('/scorer/api/'+action,api(async(req,res)=>res.json(await services.scorer.call(action,{...req.body,_token:req.get('X-Research-Token')}))));
+ for(const action of ['universe','scan','stop','score','nse-call'])app.post('/scorer/api/'+action,api(async(req,res)=>res.json(await services.scorer.call(action,{...req.body,_token:req.get('X-Research-Token')}))));
  app.use((req,res)=>res.status(404).json({error:'Page not found.'}));
  app.use((err,req,res,next)=>{const status=err.status>=400&&err.status<=599?err.status:500;res.status(status).json({error:status===500?'Request failed.':err.type==='entity.parse.failed'?'Invalid JSON request.':err.message});});
  return app;

@@ -11,14 +11,17 @@ import csv
 import io
 import json
 import math
+import os
 import re
 import secrets
 import statistics
+import subprocess
+import sys
 import threading
 import time
 import urllib.parse
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,6 +37,7 @@ NSE_MASTER = 'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv'
 MCP_URLS = {'live': 'https://mcp.nseindia.in/cmmkt/mcp', 'history': 'https://mcp.nseindia.in/bhavcopy/cm/mcp'}
 TOKEN = secrets.token_urlsafe(24)
 LOCK = threading.RLock()
+ACTIVE_COMPANIES = {}
 JOB_LOCK = threading.Lock()
 STOP = threading.Event()
 JOB = {'running': False, 'done': 0, 'total': 0, 'errors': [], 'message': 'Ready', 'current': None}
@@ -104,11 +108,24 @@ def get(url, ttl=0):
     try:
         r = requests.get(url, headers={'User-Agent': USER_AGENT, 'Accept': '*/*'}, timeout=(6, 15))
         r.raise_for_status()
+        content = r.content
+    except requests.exceptions.SSLError as exc:
+        if sys.platform != 'win32':
+            raise SourceError(f'{urllib.parse.urlsplit(url).hostname}: certificate or TLS connection unavailable') from exc
+        # Windows curl uses the OS TLS provider and certificate store.
+        try:
+            curl = str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32' / 'curl.exe')
+            content = subprocess.run([curl, '--fail', '--silent', '--show-error', '--connect-timeout', '6',
+                                      '--max-time', '15', '--max-filesize', '15000000', '--user-agent', USER_AGENT,
+                                      '--proto', '=https', '--', url], check=True, timeout=17, capture_output=True,
+                                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+        except (OSError, subprocess.SubprocessError) as fallback:
+            raise SourceError(f'{urllib.parse.urlsplit(url).hostname}: TLS connection unavailable') from fallback
     except requests.RequestException as exc:
         raise SourceError(f'{urllib.parse.urlsplit(url).hostname}: {type(exc).__name__}: {exc}') from exc
-    if len(r.content) > 15_000_000:
+    if len(content) > 15_000_000:
         raise SourceError('Provider response exceeds size limit')
-    text = r.content.decode('utf-8-sig', errors='replace')
+    text = content.decode('utf-8-sig', errors='replace')
     if ttl:
         atomic_json(path, {'saved': time.time(), 'url': url, 'text': text})
     return text
@@ -270,12 +287,10 @@ def fetch_company(ticker):
     except (SourceError, ValueError) as exc:
         errors.append(str(exc))
     if base is None:
-        base = old or {'symbol': ticker, 'name': ticker, 'financials': []}
-    # Keep old annual prices only on the matching fiscal year, with provenance.
-    prices = {r['year']: r.get('price') for r in old.get('financials', [])}
-    for row in base.get('financials', []):
-        if row.get('price') is None:
-            row['price'] = prices.get(row['year'])
+        if not old.get('financials'):
+            raise SourceError('; '.join(errors) or 'No annual financial history returned')
+        base = {**old, 'financials': [dict(r) for r in old['financials']]}
+    base['financialRefresh'] = 'cached' if errors else 'public'
     try:
         url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + urllib.parse.quote(ticker + '.NS', safe='') + '?range=10y&interval=1mo'
         y = parse_yahoo_chart(json.loads(get(url, ttl=180)))
@@ -296,12 +311,76 @@ def fetch_company(ticker):
         base['priceHistorySource'] = 'Yahoo monthly March close; adjustment basis must be checked against corporate actions'
     except (SourceError, ValueError, KeyError) as exc:
         errors.append(str(exc))
+    retained = set()
+    previous = {r['year']: r for r in old.get('financials', [])}
+    for row in base.get('financials', []):
+        old_row = previous.get(row['year'], {})
+        if base.get('accountingBasis') and old.get('accountingBasis') and base['accountingBasis'] != old['accountingBasis']:
+            old_row = {key: value for key, value in old_row.items() if key in ('year', 'price')}
+        for key, value in old_row.items():
+            if value is not None and row.get(key) is None:
+                row[key] = value
+                retained.add(key)
+    if not base.get('accountingBasis') or not old.get('accountingBasis') or base['accountingBasis'] == old['accountingBasis']:
+        years = {r['year'] for r in base.get('financials', [])}
+        additional = [r for year, r in previous.items() if year not in years]
+        if additional:
+            retained.add('annual observations')
+            base['financials'] = sorted([*base['financials'], *additional], key=lambda row: row['year'])
+    for key in ('marketCapCr', 'equityCr', 'borrowingsCr', 'pe', 'priceHistorySource'):
+        if base.get(key) is None and old.get(key) is not None:
+            base[key] = old[key]
+            retained.add(key)
+    if (base.get('price') is None or not base.get('quoteDate')) and old.get('price') is not None and old.get('quoteDate'):
+        for key in ('price', 'quoteDate', 'quoteTimestamp', 'quoteSource', 'quoteCapturedAt'):
+            base[key] = old.get(key)
+        retained.add('dated quote')
     if not base.get('financials'):
         raise SourceError('; '.join(errors) or 'No annual financial history returned')
     # The date of old evidence is never advanced after a failed provider refresh.
     base['lastRefreshAttempt'] = now()
     base['providerErrors'] = errors
+    base['retainedFields'] = sorted(retained)
     return base
+
+
+def refresh_company(value):
+    if not isinstance(value, str):
+        raise ValueError('Enter an NSE ticker')
+    ticker = symbol(value)
+    with LOCK:
+        active = ACTIVE_COMPANIES.get(ticker)
+        if active is None:
+            ACTIVE_COMPANIES[ticker] = Future()
+            current = ACTIVE_COMPANIES[ticker]
+    if active is not None:
+        return active.result()
+    try:
+        company = fetch_company(ticker)
+        with LOCK:
+            dataset = load_data()
+            snapshot = {**dataset, 'companies': [dict(c) for c in dataset['companies']], 'universe': list(dataset['universe'])}
+            old = next((c for c in snapshot['companies'] if c['symbol'] == ticker), None)
+            if old is not None:
+                old.update(company)
+                company = old
+            else:
+                snapshot['companies'].append(company)
+            if ticker not in snapshot['universe']:
+                snapshot['universe'].append(ticker)
+            snapshot['asOf'] = today()
+            add_peers(snapshot)
+            atomic_json(STATE, snapshot)
+            dataset.update(snapshot)
+            result = {'company': dict(company), 'asOf': snapshot['asOf']}
+        current.set_result(result)
+        return result
+    except Exception as exc:
+        current.set_exception(exc)
+        raise
+    finally:
+        with LOCK:
+            ACTIVE_COMPANIES.pop(ticker, None)
 
 
 def add_peers(d):
@@ -324,19 +403,7 @@ def scan_worker(tickers):
             with JOB_LOCK:
                 JOB['current'] = ticker
             try:
-                c = fetch_company(ticker)
-                with LOCK:
-                    d = load_data()
-                    old = next((x for x in d['companies'] if x['symbol'] == ticker), None)
-                    if old:
-                        old.update(c)
-                    else:
-                        d['companies'].append(c)
-                        if ticker not in d['universe']:
-                            d['universe'].append(ticker)
-                    d['asOf'] = today()
-                    add_peers(d)
-                    save()
+                c = refresh_company(ticker)['company']
                 if c.get('providerErrors'):
                     with JOB_LOCK:
                         JOB['errors'].append({'symbol': ticker, 'error': '; '.join(c['providerErrors'])})
@@ -522,6 +589,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size) or b'{}')
             if self.path == '/api/universe':
                 return self.respond(refresh_universe())
+            if self.path == '/api/score':
+                return self.respond(refresh_company(body.get('symbol', '')))
             if self.path == '/api/scan':
                 tickers = body.get('symbols')
                 if tickers is None:

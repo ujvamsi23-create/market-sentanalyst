@@ -27,4 +27,73 @@
 .equity-values{display:block;margin-bottom:8px}
 .breakout-counts{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 12px}
 .breakout-counts .stat{min-width:106px}
+.equity-chart-panel{min-width:0}
+.equity-rsi-caption{display:flex;justify-content:space-between;gap:8px;margin:12px 0 6px}
+.chart-trendline{margin:0 0 12px}
+.chart-anchor-fields{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chart-anchor-fields label{margin:0;flex:1 1 130px;min-width:0}
+.chart-anchor-fields select{display:block;width:100%;min-width:0;margin:5px 0 0}
+.chart-signal{padding:10px 12px;border-left:2px solid #f4ce81;background:#f4ce8111;margin:12px 0;color:#f4d8a3}
+.chart-signal ul,.pattern-matches{margin:4px 0;padding-left:17px}
+.fund-category{display:block;max-width:370px;margin:12px 0}
+.fund-category select{display:block;width:100%;margin:5px 0 0}
+.fund-scheme,.fund-evidence{min-width:135px}
+.fund-evidence{display:grid;justify-items:start;gap:4px}
+.fund-scheme[open]{min-width:220px}
+.fund-scheme p{margin:6px 0;font-size:0.88rem}
+.fund-scheme-cell{display:grid;justify-items:start;gap:4px}
+.fund-scheme button{text-align:left;white-space:normal}
+.fund-scheme small,.fund-evidence small{color:var(--mute)}
+.fund-highlights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;margin:14px 0}
+.fund-highlight{display:grid;gap:6px;padding:12px;background:#202635;border:1px solid var(--line);border-radius:7px;align-content:start}
+.fund-highlight small,.fund-highlight span{color:var(--mute)}
+.fund-highlight .tools{margin:0}
+.fund-filters{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin:12px 0}
+.fund-filters label{flex:1 1 155px;min-width:0;margin:0}
+.fund-filters input,.fund-filters select{display:block;width:100%;margin:4px 0 0}
+.fund-filters label:nth-child(2){flex-grow:2}
+.fund-results :is(td,th){padding:7px 9px}
+.fund-sort{border:0;background:transparent;padding:0;color:inherit;font:inherit;text-align:left;white-space:nowrap}
+.fund-sort:hover{text-decoration:underline}
+.fund-profile-panel{scroll-margin-top:5rem;margin-top:12px}
+.fund-lab{border-color:#494469;background:radial-gradient(ellipse at 94% 0,#34305c 0,transparent 45%),#151928}
+.fund-lab-head{display:flex;justify-content:space-between;align-items:start;gap:12px;flex-wrap:wrap}
+.fund-lab-head h2{margin:0;color:#f4edff;font-size:clamp(2rem,4vw,3rem);line-height:1}
+.fund-lab-head p{margin:8px 0 0;color:#c7bce1}
+.fund-market-date{display:block;margin:8px 0 16px;font:12px/1.5 var(--mono)}
+.fund-lab h3{margin:0;color:#f1eaff;font:600 1.55rem/1.1 var(--display)}
+.fund-highlights{grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))}
+.fund-highlight{--fund-accent:#dda5ff;--fund-edge:#8054ab;--fund-glow:#3e2859;grid-template-rows:auto minmax(2.3em,auto) auto;gap:8px;padding:15px;
+  background:radial-gradient(ellipse at 98% 0,var(--fund-glow),transparent 67%),#202135;border-color:var(--fund-edge);border-radius:10px}
+.fund-highlight:nth-child(2){--fund-accent:#80e6c8;--fund-edge:#468c80;--fund-glow:#1d4b4a}
+.fund-highlight:nth-child(3){--fund-accent:#ffd17c;--fund-edge:#946d43;--fund-glow:#523a2d}
+.fund-highlight[data-selected=true]{box-shadow:inset 0 3px var(--fund-accent)}
+.fund-highlight-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.fund-highlight-top small,.fund-highlight-top .fund-highlight-rank{color:var(--fund-accent);font:600 13px/1.2 var(--mono)}
+.fund-highlight-top .fund-highlight-rank{border:1px solid var(--fund-edge);border-radius:20px;padding:4px 7px}
+.fund-highlight strong{font:600 1.3rem/1.1 var(--display);overflow-wrap:anywhere}
+.fund-highlight .tools{padding-top:1px}
+.fund-highlight .fund-category-pick[aria-pressed=true]{border-color:var(--fund-accent);color:var(--fund-accent)}
+.fund-return-bars{display:grid;gap:6px;margin:0 0 6px;color:#d9d8e6;font-size:.8rem}
+.fund-return-bars div{display:grid;grid-template-columns:1fr auto;gap:2px 8px}
+.fund-return-bars dd{margin:0;font:600 .8rem/1.5 var(--mono)}
+.fund-return-bars .fund-return-track{position:relative;grid-column:1/-1;height:5px;border-radius:8px;background:#101321;overflow:hidden}
+.fund-return-track i{position:absolute;inset-block:0;border-radius:8px;background:var(--fund-accent)}
+.fund-return-bars div+div i{background:#9a91b3}
+.fund-screener-controls,.fund-lab .fund-compare{padding:14px;border:1px solid #4a4861;background:#151827;border-radius:8px}
+.fund-lab .fund-filters:last-child{margin-bottom:0}
+.fund-lab .breakout-counts .stat{border:1px solid #4a4861;background:#191c2e;border-radius:7px;padding:4px 9px}
+.fund-results{border:1px solid #4a4861;border-radius:8px}
+.fund-results th{background:#25223b;color:#e2d8ff}
+.fund-results tbody tr:nth-child(odd){background:#1d2030}
+.fund-results tbody tr:focus-within{background:#2b2941}
+.fund-results td{font-variant-numeric:tabular-nums}
+.fund-evidence-state{font-size:.8rem;color:#ffd397}
+.fund-evidence-state[data-status=qualified]{color:#89e4c7}
+.fund-evidence-state[data-status=excluded]{color:#ffaea9}
+.fund-rank{font:600 .85rem var(--mono);color:#ddd0fa}
+.fund-rank[data-leader=true]{color:#ffcf82}
+.fund-row-compare{border:1px solid #625781;border-radius:6px;padding:3px 7px;background:#29243f;color:#e6d6ff;font-size:.8rem;white-space:nowrap}
+.fund-row-compare[aria-pressed=true]{border-color:#4aa58b;color:#87e3c6}
+@media(max-width:540px){.fund-lab-head h2{font-size:2rem}.fund-highlight{grid-template-rows:auto auto auto}.fund-filters label{flex-basis:100%}.fund-lab .breakout-counts .stat{flex:1 1 40%}}
 @media(max-width:540px){.picker-menu{position:relative;top:0}.picker-meta button{max-width:100%}.equity-chart-grid{grid-template-columns:minmax(0,1fr) 3.9em}.equity-chart svg.equity-volume{width:calc(100% - 3.9em - 6px)}}

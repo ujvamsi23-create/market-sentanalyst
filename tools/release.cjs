@@ -1,11 +1,12 @@
 'use strict';
 process.env.POWERSHELL_TELEMETRY_OPTOUT='1';
 process.env.DOTNET_CLI_TELEMETRY_OPTOUT='1';
+process.env.PIP_NO_INPUT='1';
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const {spawnSync} = require('node:child_process');
+const {fork,spawnSync} = require('node:child_process');
 const {DatabaseSync} = require('node:sqlite');
 const root = path.resolve(__dirname, '..');
 
@@ -49,6 +50,7 @@ function prepare(release, source, mode, previous){
   command(python,['-m','unittest','-q','test_server'],path.join(release,'stock-research'),{stdio:'inherit',env});
   command(process.execPath,['test_ui.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
   command(process.execPath,['tests.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
+  command(process.execPath,[path.join(__dirname,'release-smoke.cjs'),release,python],release,{stdio:'inherit',env,timeout:65000});
 }
 function select({repo,cache,mode,rollback=false,verify=prepare,log=console.log}){
   fs.mkdirSync(cache,{recursive:true});
@@ -96,19 +98,26 @@ function privateDirectory(){
   if(process.platform==='win32'&&fs.existsSync('C:/workspace/IndianMarketDesk-private/settings.json'))return 'C:/workspace/IndianMarketDesk-private';
   return path.join(process.env.LOCALAPPDATA||os.homedir(),'IndianMarketDesk');
 }
-function main(){
-  const args=process.argv.slice(2);
+function main({args=process.argv.slice(2),choose=select,launch=fork,log=console.log}={}){
   const mode=args.includes('--mongo')||args.includes('--native-mongo')?'mongo':'sqlite';
   const local=privateDirectory();
   const cache=path.join(local,'releases',crypto.createHash('sha256').update(fs.realpathSync(root)).digest('hex').slice(0,12));
-  const release=select({repo:root,cache,mode,rollback:args.includes('--rollback')});
-  console.log('Selected '+release.sha.slice(0,12)+' ('+mode+').');
+  const release=choose({repo:root,cache,mode,rollback:args.includes('--rollback')});
+  log('Selected '+release.sha.slice(0,12)+' ('+mode+').');
   if(args.includes('--check'))return;
   const file=path.join(release.dir,'market-desk','start.cjs');
-  const result=spawnSync(process.execPath,[file,...(mode==='sqlite'?['--offline']:args.includes('--native-mongo')?['--native-mongo']:[])],{
-    stdio:'inherit',env:{...process.env,DESK_PRIVATE:local,DESK_PYTHON:pythonFor(release.dir),DESK_REVISION:release.sha}});
-  if(result.error)throw result.error;
-  process.exitCode=result.status??1;
+  const child=launch(file,mode==='sqlite'?['--offline']:args.includes('--native-mongo')?['--native-mongo']:[],{
+    stdio:['ignore','inherit','inherit','ipc'],env:{...process.env,DESK_PRIVATE:local,DESK_PYTHON:pythonFor(release.dir),DESK_REVISION:release.sha}});
+  if(process.connected)process.send({gatewayPid:child.pid});
+  const stop=()=>{if(child.connected)child.disconnect();};
+  if(process.send){
+    if(process.connected)process.on('disconnect',stop);
+    else stop();
+  }
+  process.on('SIGTERM',stop);
+  process.on('SIGINT',stop);
+  child.once('error',error=>{console.error(error.message);process.exitCode=1;});
+  child.once('exit',(status)=>{process.exitCode=status??1;if(process.connected)process.disconnect();});
 }
-module.exports={select,prepare};
+module.exports={main,select,prepare,privateDirectory};
 if(require.main===module){try{main();}catch(e){console.error(e.message);process.exitCode=1;}}

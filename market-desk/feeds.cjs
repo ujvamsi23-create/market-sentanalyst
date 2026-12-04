@@ -36,10 +36,14 @@ function parseFund(symbol,payload){
  return {symbol,name:payload.meta.scheme_name,price:history.at(-1).close,asOf:history.at(-1).date,history,source:'MFapi · published daily NAV',url:'https://api.mfapi.in/mf/'+symbol};
 }
 const cleanSearch=s=>String(s??'').trim().slice(0,80);
+const cacheFile=(kind,key)=>path.join(process.env.DESK_PRIVATE,'public-cache',kind+'-'+crypto.createHash('sha256').update(key).digest('hex')+'.json');
+async function cachedQuote(kind,symbol){
+ if(!process.env.DESK_PRIVATE)return null;
+ try{return JSON.parse(await fs.promises.readFile(cacheFile(kind,symbol),'utf8')).data||null;}catch{return null;}
+}
 async function retrieve(kind,key){
- const cacheDir=path.join(process.env.DESK_PRIVATE,'public-cache');
- fs.mkdirSync(cacheDir,{recursive:true});
- const file=path.join(cacheDir,kind+'-'+crypto.createHash('sha256').update(key).digest('hex')+'.json');
+ const file=cacheFile(kind,key);
+ fs.mkdirSync(path.dirname(file),{recursive:true});
  let cache;try{cache=JSON.parse(fs.readFileSync(file,'utf8'));}catch{}
  if(cache&&Date.now()-cache.checked<(kind==='stock'&&!cache.data.history.some(p=>p.open)?0:kind==='stock'?60000:3600000))return {...cache.data,delivery:'Local cache',checked:cache.checked};
  try{
@@ -72,4 +76,4 @@ async function handle(action,v={}){
  const id=action+':'+key;if(!active.has(id))active.set(id,retrieve(action,key).finally(()=>active.delete(id)));
  return active.get(id);
 }
-module.exports={handle,parseStock,parseFund};
+module.exports={handle,parseStock,parseFund,cachedQuote};

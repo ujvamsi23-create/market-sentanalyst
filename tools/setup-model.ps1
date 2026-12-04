@@ -1,0 +1,74 @@
+[CmdletBinding()]
+param([ValidateSet('qwen3.5:0.8b','qwen3.5:2b','qwen3.5:4b')][string]$Model = 'qwen3.5:4b')
+
+$ErrorActionPreference = 'Stop'
+$env:OLLAMA_NO_CLOUD = '1'
+$env:OLLAMA_HOST = '127.0.0.1:11434'
+[Environment]::SetEnvironmentVariable('OLLAMA_NO_CLOUD', '1', 'User')
+
+$configDirectory = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.ollama'
+$configFile = Join-Path $configDirectory 'server.json'
+[IO.Directory]::CreateDirectory($configDirectory) | Out-Null
+$settings = [pscustomobject]@{}
+if (Test-Path -LiteralPath $configFile) {
+    $settings = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json
+    if ($settings -isnot [pscustomobject]) { throw 'The existing Ollama server.json must be a JSON object.' }
+}
+$configChanged = $settings.disable_ollama_cloud -isnot [bool] -or !$settings.disable_ollama_cloud
+if ($configChanged) {
+    $settings | Add-Member -NotePropertyName 'disable_ollama_cloud' -NotePropertyValue $true -Force
+    $temporary = Join-Path $configDirectory ('server.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [IO.File]::WriteAllText($temporary, ($settings | ConvertTo-Json -Depth 64), [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($configFile)) { [IO.File]::Replace($temporary, $configFile, $null) }
+        else { [IO.File]::Move($temporary, $configFile) }
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
+}
+
+function Test-OllamaServer {
+    try {
+        $version = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2
+        return $version.version -match '^\d+\.\d+'
+    } catch { return $false }
+}
+
+function Find-Ollama {
+    $binary = Get-Command 'ollama.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($binary) { return $binary.Source }
+    $standard = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
+    if ([IO.File]::Exists($standard)) { return $standard }
+}
+
+$existingServer = Test-OllamaServer
+$ollama = Find-Ollama
+if (!$ollama) {
+    $winget = Get-Command 'winget.exe' -CommandType Application -ErrorAction SilentlyContinue
+    if (!$winget) { throw 'Install or update Microsoft App Installer to enable winget, then rerun this script.' }
+    & $winget.Source install --id Ollama.Ollama --exact --scope user --source winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    $ollama = Find-Ollama
+    if (!$ollama) { throw 'Winget did not make Ollama available. Check the installer result and rerun this script.' }
+}
+
+if (!(Test-OllamaServer)) { Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden }
+for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    if (Test-OllamaServer) { break }
+    Start-Sleep -Seconds 1
+}
+if (!(Test-OllamaServer)) { throw 'Ollama did not start on 127.0.0.1:11434.' }
+if ($existingServer -and $configChanged) {
+    Write-Warning 'Quit and reopen the running Ollama application to apply its new local-only setting.'
+}
+
+& $ollama pull $model
+if ($LASTEXITCODE -ne 0) { throw "The download was interrupted. Rerun this script to install $model." }
+& $ollama show $model
+if ($LASTEXITCODE -ne 0) { throw "Ollama did not confirm that $model is installed." }
+if ($model -eq 'qwen3.5:4b') {
+    & $ollama create parallax-research -f (Join-Path $PSScriptRoot 'Parallax.Modelfile')
+    if ($LASTEXITCODE -ne 0) { throw 'Ollama did not create the parallax-research preset.' }
+    & $ollama show parallax-research
+    if ($LASTEXITCODE -ne 0) { throw 'Ollama did not confirm the parallax-research preset.' }
+}
+Write-Output "$model is installed at http://127.0.0.1:11434."

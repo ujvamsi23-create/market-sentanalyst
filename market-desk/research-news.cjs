@@ -3,11 +3,12 @@ const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const path=require('node:path');
 const run=promisify(execFile);
-let rows=[], fetchedAt=0, pending;
-async function headlines(cutoff=Date.now(),minFetch=0){
-  if(Date.now()-fetchedAt>600000||fetchedAt<minFetch){
-    if(!pending)pending=run(process.env.DESK_PYTHON||(process.platform==='win32'?'python':'python3'),[path.join(__dirname,'news_feed.py')],{windowsHide:true,timeout:14000,maxBuffer:2e6})
-      .then(({stdout})=>{rows=JSON.parse(stdout);fetchedAt=Date.now();}).catch(()=>{}).finally(()=>{pending=null;});
+function headlineFeed(mode){
+ let rows=[],fetchedAt=0,pending,retryAt=0;
+ return async function headlines(cutoff=Date.now(),minFetch=0){
+  if(Date.now()>=retryAt&&(Date.now()-fetchedAt>600000||fetchedAt<minFetch)){
+    if(!pending)pending=run(process.env.DESK_PYTHON||(process.platform==='win32'?'python':'python3'),[path.join(__dirname,'news_feed.py'),...(mode?[mode]:[])],{windowsHide:true,timeout:14000,maxBuffer:2e6})
+      .then(({stdout})=>{rows=JSON.parse(stdout);fetchedAt=Date.now();}).catch(()=>{retryAt=Date.now()+60000;}).finally(()=>{pending=null;});
     await pending;
   }
   const seen=new Set();
@@ -15,9 +16,11 @@ async function headlines(cutoff=Date.now(),minFetch=0){
     const age=cutoff-Date.parse(row.published);
     if(age<0||age>72*3600000||seen.has(row.title))return false;
     seen.add(row.title);return true;
-  }).slice(0,15);
+  }).slice(0,mode?45:15);
   return {items,asOf:new Date(cutoff).toISOString(),fetchedAt:fetchedAt||null};
+ };
 }
+const headlines=headlineFeed(),macroHeadlines=headlineFeed('macro');
 const topics=[
   ['Policy and rates',/\b(rbi|rates?|inflation|monetary|bonds?|rupee)\b/i,'Compare bank leadership with the broad index. Verify the policy date and decision.'],
   ['Global markets',/\b(global|oil|crude|fed|dollar|china|us|asia|commodity)\b/i,'Check the rupee and input-cost exposure of the companies on your watchlist.'],
@@ -58,4 +61,4 @@ function createMorningFeed(read=headlines,now=Date.now){
   return {opening,tick};
 }
 const morning=createMorningFeed();
-module.exports={headlines,openingDigest:morning.opening,tickMorning:morning.tick,createMorningFeed};
+module.exports={headlines,macroHeadlines,openingDigest:morning.opening,tickMorning:morning.tick,createMorningFeed};

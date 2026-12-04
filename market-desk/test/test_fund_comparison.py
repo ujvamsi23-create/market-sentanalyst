@@ -1,0 +1,40 @@
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+spec = importlib.util.spec_from_file_location("fund_comparison", ROOT / "fund-comparison.py")
+comparison = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(comparison)
+
+
+class FundComparisonTest(unittest.TestCase):
+    def row(self, **changes):
+        return {
+            "navDate": "2026-12-03",
+            "metrics": {"aum": 501, "inception": "2021-12-02", "ter": 0.99,
+                        "sortino": 0.011, "alpha": 1.01, "return3y": 10.01, **changes}
+        }
+
+    def test_passes_only_above_or_below_the_stated_cutoffs(self):
+        self.assertEqual(comparison.classify(self.row(), 10), "qualified")
+        at_cutoff = self.row(aum=500, inception="2021-12-03", ter=1,
+                             sortino=0.01, alpha=1, return3y=10)
+        self.assertEqual(comparison.classify(at_cutoff, 10), "excluded")
+        self.assertEqual(at_cutoff["failed"], list(comparison.RULES))
+        self.assertFalse(comparison.age_ok("2020-02-29", "2025-02-28"))
+        self.assertTrue(comparison.age_ok("2020-02-29", "2025-03-01"))
+
+    def test_missing_peer_average_and_expense_do_not_count_as_passes(self):
+        unverified = self.row(ter=None)
+        self.assertEqual(comparison.classify(unverified, None), "unverified")
+        self.assertEqual(unverified["missing"], ["Expense ratio", "Category return"])
+        excluded = self.row(aum=500, ter=None)
+        self.assertEqual(comparison.classify(excluded, 10), "excluded")
+        self.assertEqual(excluded["failed"], ["AUM"])
+
+
+if __name__ == "__main__":
+    unittest.main()

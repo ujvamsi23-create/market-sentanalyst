@@ -1,0 +1,4 @@
+interface:
+  display_name: "Parallax Delivery"
+  short_description: "Plan, implement and verify Parallax releases"
+  default_prompt: "Use $parallax-delivery to complete this Parallax change and verify its delivery."

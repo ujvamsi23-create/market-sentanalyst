@@ -17,3 +17,4 @@ IndianMarketDesk-private/
 desk.lock
 running.json
 settings.json
+.codegraph/

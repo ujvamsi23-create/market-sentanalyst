@@ -2,8 +2,12 @@
 import copy
 import io
 import json
+import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import patch
 
 import server
@@ -79,6 +83,14 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(server.SourceError):
             server.parse_screener('<h1>Please login</h1>', 'TEST')
 
+    def test_windows_certificate_transport_fallback_uses_bounded_https(self):
+        url = 'https://www.screener.in/company/WSTCSTPAPR/consolidated/'
+        curl_result = server.subprocess.CompletedProcess(['curl.exe'], 0, stdout=financial_html().encode())
+        with patch.object(server.sys, 'platform', 'win32'), patch.object(server.requests, 'get', side_effect=server.requests.exceptions.SSLError), patch.object(server.subprocess, 'run', return_value=curl_result) as curl:
+            self.assertIn('profit-loss', server.get(url))
+        self.assertEqual(curl.call_args.args[0][-3:], ['=https', '--', url])
+        self.assertEqual(curl.call_args.kwargs['timeout'], 17)
+
     def test_yahoo_quote_uses_market_timestamp(self):
         ts = int(datetime(2026, 3, 1, tzinfo=server.IST).timestamp())
         payload = {'chart': {'result': [{'meta': {'regularMarketTime': ts, 'regularMarketPrice': 100, 'currency': 'INR'}, 'timestamp': [ts], 'indicators': {'quote': [{'close': [90]}]}}]}}
@@ -113,6 +125,57 @@ class ProviderTests(unittest.TestCase):
             c = server.fetch_company('TCS')
         self.assertEqual(c['capturedAt'], '2020-01-01')
         self.assertEqual(len(c['providerErrors']), 2)
+
+    def test_score_route_persists_real_history_and_keeps_values_on_partial_refresh(self):
+        dataset = {'companies': [], 'universe': ['TCS'], 'asOf': '2026-11-16'}
+        token = {'X-Research-Token': server.TOKEN}
+        provider = lambda url, **_: financial_html() if 'screener.in' in url else '{}'
+        ticker = 'WSTCSTPAPR'
+        with tempfile.TemporaryDirectory() as temp, patch.object(server, 'STATE', Path(temp) / 'state.json'), patch.object(server, 'DATA', dataset):
+            with patch.object(server, 'get', side_effect=provider):
+                h = FakeHandler('/api/score', {'symbol': ticker}, token)
+                h.do_POST()
+                self.assertEqual(h.status, 200)
+                first = h.json()['company']
+            self.assertEqual(first['symbol'], ticker)
+            self.assertEqual(first['marketCapCr'], 20000)
+            self.assertEqual(len(first['financials']), 7)
+            self.assertIn('/WSTCSTPAPR/consolidated/', first['source'])
+            self.assertIn(ticker, json.loads(server.STATE.read_text(encoding='utf-8'))['universe'])
+            with patch.object(server, 'get', side_effect=lambda url, **_: provider(url).replace('ROCE %', 'Unavailable').replace('20,000', '--')):
+                partial = server.refresh_company(ticker)['company']
+            self.assertEqual(partial['marketCapCr'], 20000)
+            self.assertEqual(partial['financials'][-1]['roce'], 25)
+            self.assertIn('roce', partial['retainedFields'])
+            with patch.object(server, 'get', side_effect=server.SourceError('Provider offline')):
+                cached = server.refresh_company(ticker)['company']
+            self.assertEqual(cached['financialRefresh'], 'cached')
+            self.assertEqual(cached['financials'], partial['financials'])
+
+    def test_overlapping_score_calls_share_a_fetch(self):
+        dataset = {'companies': [], 'universe': [], 'asOf': '2026-11-16'}
+        ticker = 'WSTCSTPAPR'
+        acquired, release = threading.Event(), threading.Event()
+        def fetch(_):
+            acquired.set()
+            self.assertTrue(release.wait(3))
+            return {'symbol': ticker, 'financials': [{'year': 2026}]}
+        with patch.object(server, 'DATA', dataset), patch.object(server, 'atomic_json'), patch.object(server, 'fetch_company', side_effect=fetch) as provider:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(server.refresh_company, ticker)
+                self.assertTrue(acquired.wait(3))
+                entry = server.ACTIVE_COMPANIES[ticker]
+                awaited = threading.Event()
+                original = entry.result
+                def wait_for_existing():
+                    awaited.set()
+                    return original(3)
+                with patch.object(entry, 'result', side_effect=wait_for_existing):
+                    second = pool.submit(server.refresh_company, ticker)
+                    self.assertTrue(awaited.wait(3))
+                    release.set()
+                    self.assertEqual(first.result(3), second.result(3))
+            provider.assert_called_once_with(ticker)
 
     def test_security_host_and_token_checks(self):
         h = FakeHandler('/api/status', headers={'Host': 'evil.example'})

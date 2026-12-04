@@ -1,6 +1,7 @@
 'use strict';
 
 const bundled = require('./market-context-data.json');
+const provider = require('./fund-provider.cjs').createFundFacts();
 const DAY = 86400000;
 const indexDefinitions = [
   {symbol: 'NIFTY', name: 'NIFTY 50', ticker: '^NSEI', google: 'NIFTY_50'},
@@ -146,6 +147,7 @@ async function fundProfile(symbol, feed) {
     throw Object.assign(Error('Invalid AMFI scheme code or mismatched NAV feed.'), {status: 400});
   }
   const url = 'https://api.mfapi.in/mf/' + code;
+  const earlyFacts=feed?.name&&feed.name!==code?provider.get(code,feed.name).catch(()=>null):null;
   const online = await loadPublic('fund:' + code, 60 * 60000, async () => {
     const payload = await fetchJson(url);
     if (String(payload.meta?.scheme_code) !== code || !Array.isArray(payload.data)) throw Error('Scheme identity mismatch');
@@ -162,18 +164,32 @@ async function fundProfile(symbol, feed) {
   const history = series([...(snapshot?.history || []), ...(feed?.history || []).map(r => [r.date, r.close]), ...(online.value?.history || [])]);
   const last = history.at(-1);
   if (!last) throw Object.assign(Error('No verified NAV history available for this scheme.'), {status: 503});
-  const facts = fundFacts[code];
-  const factsDate = facts ? '2026-10-31' : null;
+  const name = meta.scheme_name || feed?.name || code;
+  const sourced=await (earlyFacts||provider.get(code,name).catch(()=>null));
+  const baseline=fundFacts[code],baselineDate=baseline?'2026-10-31':null;
+  const portfolioDate=sourced?.holdings.length?sourced.portfolioDate:baselineDate;
+  const benchmark=sourced?.benchmark||baseline?.benchmark||null;
+  const usesSourceAum=sourced?.aumCr!=null;
+  const aumCr=sourced?.aumCr??baseline?.aumCr??null;
+  const aumDate=usesSourceAum?sourced.aumDate:baselineDate;
+  const baseExpenseRatioPct=sourced?.baseExpenseRatioPct??baseline?.expenseRatioPct??null;
+  const baseExpenseDate=sourced?.baseExpenseRatioPct!=null?sourced.baseExpenseDate:baselineDate;
+  const totalExpenseRatioPct=sourced?.totalExpenseRatioPct??null;
+  const totalExpenseDate=sourced?.totalExpenseDate??null;
   const returns = trailingReturns(history);
   const risk = trailingRisk(history);
-  const holdings = (facts?.holdings || []).map(([name, weightPct]) => ({name, weightPct}));
-  const name = meta.scheme_name || feed?.name || code;
+  const holdings = sourced?.holdings.length?sourced.holdings:(baseline?.holdings||[]).map(([name,weightPct])=>({name,weightPct}));
   const gaps = [];
   const insights = [];
-  if (facts) {
+  if (holdings.length) {
     const weight = holdings.reduce((sum, h) => sum + h.weightPct, 0);
-    insights.push('The ten largest disclosed holdings accounted for ' + weight.toFixed(2) + '% of NAV on ' + factsDate + '. Compare these names against other funds you own to check overlap.');
-  } else gaps.push('Current AMC factsheet needed for portfolio holdings, benchmark, expenses and assets under management.');
+    insights.push('The top '+holdings.length+' disclosed holdings accounted for '+weight.toFixed(2)+'% of NAV on '+portfolioDate+'. Compare these names against other funds you own to check overlap.');
+  } else gaps.push('No dated portfolio holdings were verified for this AMFI code.');
+  if(!benchmark)gaps.push('Benchmark unavailable for this scheme.');
+  if(aumCr===null)gaps.push('Assets under management unavailable for this scheme.');
+  else if(!aumDate)gaps.push('The scheme publisher did not report an AUM observation date.');
+  if(totalExpenseRatioPct===null)gaps.push('Total expense ratio unavailable for this plan.');
+  if(baseExpenseRatioPct===null)gaps.push('Base expense ratio unavailable for this plan.');
   if (risk.maxDrawdownPct !== null) insights.push('The largest observed peak-to-trough NAV decline from ' + risk.from + ' through ' + risk.to + ' was ' + Math.abs(risk.maxDrawdownPct).toFixed(2) + '%. Use this historical loss to assess your holding horizon.');
   if (/IDCW|dividend/i.test(name)) gaps.push('NAV-only changes exclude cash distributions and can understate total investor returns.');
   if (returns.some(r => r.valuePct === null)) gaps.push('Some return windows lack a sufficiently close starting NAV.');
@@ -184,11 +200,13 @@ async function fundProfile(symbol, feed) {
     sources.push({name: online.value ? (online.live ? 'MFapi published NAV history' : 'Cached MFapi NAV history') : 'Bundled MFapi NAV history', url, asOf: srcRows.at(-1)?.date});
   }
   if (feed?.url && /^https?:\/\//i.test(feed.url)) sources.push({name: feed.source || 'Desk NAV feed', url: feed.url, asOf: feed.asOf});
-  if (facts) sources.push({name:'HDFC Mutual Fund · October 2026 factsheet', url:hdfcFactsheet, asOf:factsDate});
-  return {symbol: code, name, asOf: last.date, nav: last.close, amc: meta.fund_house || null, category: meta.scheme_category || null,
-    schemeType: meta.scheme_type || null, benchmark: facts?.benchmark || null, aumCr: facts?.aumCr ?? null,
-    expenseRatioPct: facts?.expenseRatioPct ?? null, expenseBasis: facts ? 'Direct plan base expense ratio, excluding brokerage and transaction costs' : null,
-    portfolioDate: factsDate, factsDate, holdings, returns, risk, insights, gaps, sources};
+  if (sourced) sources.push({name:sourced.cached?'Groww scheme disclosures · saved copy':'Groww scheme disclosures',url:sourced.url,asOf:sourced.portfolioDate});
+  if (baseline&&(!sourced?.holdings.length||!sourced.benchmark||!usesSourceAum||sourced.baseExpenseRatioPct==null))
+    sources.push({name:'HDFC Mutual Fund · October 2026 factsheet',url:hdfcFactsheet,asOf:baselineDate});
+  return {symbol: code, name, asOf: last.date, nav: last.close, amc: meta.fund_house||sourced?.amc||null, category: meta.scheme_category||null,
+    schemeType: meta.scheme_type||null, benchmark,aumCr,aumDate,plan:sourced?.plan||(baseline?'Direct':null),inception:sourced?.inception||null,
+    expenseRatioPct:baseExpenseRatioPct,expenseBasis:baseExpenseRatioPct!=null?'Base expense ratio, excluding brokerage and transaction costs':null,
+    baseExpenseRatioPct,baseExpenseDate,totalExpenseRatioPct,totalExpenseDate,portfolioDate,factsDate:portfolioDate,holdings,returns,risk,insights,gaps,sources};
 }
 
 module.exports = {indices, fundProfile};

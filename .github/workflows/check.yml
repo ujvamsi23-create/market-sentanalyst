@@ -23,8 +23,10 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: market-desk
       - run: python -m pip install -r stock-research/requirements.txt
-      - run: node --test tools/release.test.cjs market-desk/test/*.test.cjs
+      - run: node --test tools/*.test.cjs market-desk/test/*.test.cjs
+      - run: node tools/release-smoke.cjs . python
       - run: python -m unittest -q test_server
         working-directory: stock-research
       - run: node stock-research/test_ui.cjs
+      - run: python -m unittest discover -s market-desk/test -p test_fund_comparison.py
       - run: node stock-research/tests.cjs

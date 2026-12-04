@@ -196,4 +196,5 @@ async function equity(symbol,services){
     coverageNote:'Financial statements through March '+latest.year+'. Valuation quote dated '+(profile.quoteDate||'unknown')+'. Blank fields indicate unavailable evidence.'};
 }
 
-module.exports={shortlist,equity,expectedClose,quality,swing};
+function scanFundamentals(services,now){return publicSnapshot(state(services),now);}
+module.exports={shortlist,equity,expectedClose,quality,swing,scanFundamentals};

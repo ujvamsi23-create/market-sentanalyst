@@ -99,3 +99,52 @@ test('Gemini search returns only directory identifiers and scan reviews once per
   assert.ok(sessions.status('a').patternReport);
   assert.equal(sessions.status('b').connected,false);
 });
+
+test('Pattern commentary honors provider backoff, deduplicates overlapping ticks, and caps failed attempts',async()=>{
+  let now=day,calls=0;
+  const quota=Object.assign(Error('Quota reached'),{status:429,retryMs:7*60000});
+  const session=createResearchSessions({now:()=>now,verify:async()=>true,choose:async()=>'fixture',
+    generate:async()=>{if(++calls<5)throw quota;return {blocks:[{text:'Public setup'}]};}});
+  await session.connect('one',{username:'alice',expires:day+3*86400000},'test-only-placeholder-key',true);
+  const scan={day:'2026-11-30',session:'2026-11-27',complete:true,items:[{symbol:'TCS'}]};
+  await Promise.all([session.tick(scan),session.tick(scan)]);
+  assert.equal(calls,1);
+  assert.match(session.status('one').patternError,/quota/);
+  assert.equal(session.status('one').patternRetryAt,day+7*60000);
+  now+=6*60000;await session.tick(scan);assert.equal(calls,1);
+  now+=60000;await Promise.all([session.tick(scan),session.tick(scan)]);assert.equal(calls,2);
+  assert.equal(session.status('one').patternRetryAt,day+22*60000);
+  now=day+22*60000;await session.tick(scan);assert.equal(calls,3);
+  now=day+52*60000;await session.tick(scan);assert.equal(calls,4);
+  assert.equal(session.status('one').patternRetryAt,null);
+  now=day+62*60000;await session.tick(scan);assert.equal(calls,5); // The 08:30 edition can proceed.
+  assert.equal(session.status('one').patternReport,null);
+  now=day+86400000;
+  const next={...scan,day:'2026-12-01',session:'2026-11-30'};
+  await Promise.all([session.tick(next),session.tick(next)]);await session.tick(next);
+  assert.equal(calls,6);
+  assert.ok(session.status('one').patternReport);
+});
+
+test('AI chart computes the selected closes and anchors, and macro sends only explicit public leads',async()=>{
+  const {chartRequest,chartEvidence}=require('../decision-desk.cjs');
+  const {sessions,connect,calls}=harness();await connect('s','local-user',false);
+  const history=Array.from({length:25},(_,i)=>({date:'2026-11-'+String(i+1).padStart(2,'0'),close:100+i,volume:1000+i}));
+  const selected=chartRequest({symbol:'TCS',period:20,anchors:['2026-11-06','2026-11-24'],through:'2026-11-24'});
+  assert.throws(()=>chartEvidence({...selected,anchors:['2026-11-01']},{history}),{status:422});
+  assert.throws(()=>chartRequest({...selected,period:21}),{status:400});
+  assert.throws(()=>chartRequest({...selected,anchors:['2026-11-06','2026-11-06']}),{status:400});
+  const quote={history,source:'NSE',url:'https://www.nseindia.com/'};
+  const evidence=chartEvidence(selected,quote);
+  assert.equal(evidence.firstDate,'2026-11-05');
+  assert.equal(evidence.lastClose,123);
+  assert.equal(evidence.rsi14,100);
+  assert.equal(evidence.rSquared,1);
+  assert.equal(evidence.slopeInrPerSession,1);
+  assert.deepEqual(evidence.highlight.map(r=>r.close),[105,123]);
+  await sessions.reviewChart('s',()=>chartEvidence(selected,quote));
+  await sessions.reviewMacro('s',()=>({asOf:'2026-11-30',drivers:[{name:'Crude oil',headlines:[{title:'Public Brent headline'}]}],entries:[{symbol:'PRIVATE'}]}));
+  assert.match(calls[0][1],/"lastDate":"2026-11-24"/);
+  assert.match(calls[1][1],/Public Brent headline/);
+  assert.doesNotMatch(calls[1][1],/PRIVATE|local-user|TCS/);
+});

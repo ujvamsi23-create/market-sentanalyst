@@ -69,7 +69,8 @@ function notebookCipher(key){
 }
 async function notebook(){
  const store=await openStore('notebook'),cipher=notebookCipher(Buffer.from(process.env.DESK_NOTE_KEY,'hex'));
- return async(action,v)=>{
+ const changes=new Map();
+ async function edit(action,v){
    if(action==='health')return {ok:true,database:process.env.DESK_DB};
    const user=v.owner;if(typeof user!=='string'||!user)fail(403,'Account required.');
    const box=await store.get(user),book=box?cipher.decrypt(user,box):{entries:[],home:'Stocks',revision:0};
@@ -80,9 +81,22 @@ async function notebook(){
      if(book.entries.length>=1000)fail(400,'This account has 1,000 entries. Export or remove older entries.');
      book.entries.unshift({id:crypto.randomUUID(),kind:v.kind,symbol:v.symbol,...(['fund','stock'].includes(v.instrument)?{instrument:v.instrument}:{}),note:v.note,when:Date.now()});
    }else if(action==='remove'){book.entries=book.entries.filter(e=>e.id!==v.id);}
-   else if(action==='preference'){if(!['Morning','Stocks','Funds','Swing','Options','Watchlist','Notebook','Scorer','Account'].includes(v.home))fail(400,'Unknown section.');book.home=v.home;}
+   else if(action==='holding'){
+     if(typeof v.holding!=='boolean'||typeof v.id!=='string')fail(400,'Choose whether you hold this instrument.');
+     const entry=book.entries.find(e=>e.id===v.id&&e.kind==='Watchlist');
+     if(!entry)fail(404,'Watchlist entry not found.');
+     entry.holding=v.holding;
+   }
+   else if(action==='preference'){if(!['Morning','AIDesk','Stocks','Funds','Swing','Options','Watchlist','Notebook','Scorer','Account'].includes(v.home))fail(400,'Unknown section.');book.home=v.home;}
    else fail(404,'Unknown notebook action.');
    book.revision++;await store.put(user,cipher.encrypt(user,book));return book;
+ }
+ return async(action,v)=>{
+   if(action==='health'||action==='list')return edit(action,v);
+   const user=v.owner;
+   const pending=(changes.get(user)||Promise.resolve()).catch(()=>{}).then(()=>edit(action,v));
+   changes.set(user,pending);
+   try{return await pending;}finally{if(changes.get(user)===pending)changes.delete(user);}
  };
 }
 async function boot(){
