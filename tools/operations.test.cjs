@@ -74,7 +74,8 @@ test('Backup requires a stopped Desk, checks integrity and restores only to a fr
   await create(source,backup);
   assert.equal(fs.existsSync(path.join(backup,'running.json')),false);
   assert.equal(fs.existsSync(path.join(backup,'desk.lock')),false);
-  assert.equal(restore(backup,restored),restored);
+  const destination=restore(backup,restored);
+  assert.equal(destination,fs.realpathSync(restored));
   assert.equal(fs.readFileSync(path.join(restored,'sqlite','notebook.sqlite'),'utf8'),'fixture');
   assert.throws(()=>restore(backup,restored),{code:'EEXIST'});
   fs.writeFileSync(path.join(backup,'sqlite','notebook.sqlite'),'wrong');
