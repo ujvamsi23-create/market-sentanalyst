@@ -150,7 +150,7 @@ function sectionFromAddress(){
   return Object.keys(sectionPaths).find(name=>'#'+sectionPaths[name]===window.location.hash);
 }
 function App(){
- const [ticker,setTicker]=state('TCS'),[scheme,setScheme]=state('119018'),[schemeRequest,setSchemeRequest]=state(0);
+ const [ticker,setTicker]=state('TCS'),[scheme,setScheme]=state('119018'),[schemeRequest,setSchemeRequest]=state(0),[passive,setPassive]=state(false);
  const schemePanel=ref(null),focusScheme=ref(false);
  const [user,U]=state(null),[ready,R]=state(false),[tab,T]=state('Stocks'),[book,B]=state(null),[error,E]=state('');
  const identity=ref(user);identity.current=user;
@@ -185,8 +185,11 @@ function App(){
    AIDesk:()=>h(DecisionDesk.Page,{revision:book.revision,inspect,openWatchlist:()=>openSection('Watchlist')}),
    Morning:()=>h(React.Fragment,null,h(Research.Morning),h(Research.Patterns,{inspect}),shortlist()), Calculator:()=>h(StrategyTools.Calculator),
    Stocks:()=>h(Market,{key:'equity',watch,entries:book.entries,initialSymbol:ticker}), Funds:()=>h(React.Fragment,null,
-     h('div',{className:'tools fund-jump'},button('Find an individual scheme',focusFundPanel,'pill')),
-     h(Research.FundComparison,{inspect:showScheme}),
+     h('div',{className:'tools fund-jump','aria-label':'Fund Explorer views'},
+       button('Active fund research',()=>setPassive(false),'pill',{'aria-pressed':!passive}),
+       button('Passive index funds and ETFs',()=>setPassive(true),'pill',{'aria-pressed':passive}),
+       button('Find an individual scheme',focusFundPanel,'pill')),
+     h(passive?Research.PassiveFunds:Research.FundComparison,{inspect:showScheme}),
      h('section',{ref:schemePanel,tabIndex:-1,'aria-label':'Individual scheme',className:'fund-profile-panel'},
        h(Market,{key:'fund/'+schemeRequest,fund:true,watch,entries:book.entries,initialSymbol:scheme}))),
    Swing:()=>h(React.Fragment,null,h(Research.Patterns,{inspect}),shortlist(),h(Market,{key:'swing',swing:true,watch,entries:book.entries,initialSymbol:ticker})), Options:()=>h(React.Fragment,null,h(StrategyTools.Monthlies),h(Research.OptionsResearch),h(Options)), Scorer:()=>h(ScorerSection),

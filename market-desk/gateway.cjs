@@ -6,13 +6,17 @@ function gateway(services,mode){
  const api=(fn)=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
  const localAI=require('./local-ai.cjs').createLocalAI();
  const publicAI=Symbol('public morning research');
- const research=require('./gemini.cjs').createResearchSessions({
-  verify:t=>t===publicAI?true:services.identity.call('me',{token:t}),generate:localAI.generate
+ const {createResearchSessions,clock}=require('./gemini.cjs');
+ const {createMorningFeed,macroHeadlines,headlines}=require('./research-news.cjs');
+ const editions=require('./public-editions.cjs').createPublicEditions(process.env.DESK_PRIVATE&&path.join(process.env.DESK_PRIVATE,'public-cache'));
+ const {tick:tickMorning,opening:openingDigest}=createMorningFeed(headlines,Date.now,editions);
+ const research=createResearchSessions({
+  verify:t=>t===publicAI?true:services.identity.call('me',{token:t}),generate:localAI.generate,opening:openingDigest,editions
  });
  async function modelSession(token,user){
   const status=await localAI.status();
   if(!status.ready)return status;
-  research.localSession(publicAI,{username:'public morning research',expires:Infinity},status.model,true);
+  research.localSession(publicAI,{username:'public morning research',expires:Infinity},status.model,true,true);
   if(user)research.localSession(token,user,status.model);
   return status;
  }
@@ -23,19 +27,39 @@ function gateway(services,mode){
  }
  async function aiStatus(){
   const status=await modelSession();
-  return {...research.status(publicAI),...status,connected:status.ready,auto:true};
+  const day=clock(Date.now()).day;
+  return {day,edition:editions.read(day,'edition'),patternReport:editions.read(day,'patternReport'),
+   ...research.status(publicAI),...status,connected:status.ready,auto:true};
  }
  const releaseStatus=require('./release-status.cjs').createReleaseMonitor();
- const {tickMorning,openingDigest,macroHeadlines}=require('./research-news.cjs');
- const {rankedDecisions,macroContext,chartRequest,chartEvidence}=require('./decision-desk.cjs');
+ const {rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief}=require('./decision-desk.cjs');
  const {cachedQuote}=require('./feeds.cjs');
  const directory=require('./instruments.cjs').createDirectory();
- const {scanFundamentals}=require('./equity-research.cjs');
- const fundComparison=require('./fund-comparison.cjs').createFundComparison();
+ const {scanFundamentals,equityResearchBusy,warmEquityResearch}=require('./equity-research.cjs');
+ const {createFundComparison}=require('./fund-comparison.cjs');
+ const fundComparison=createFundComparison();
+ const passiveFunds=createFundComparison({name:'passive-funds',fallback:require('./fund-starter.cjs').bundledPassive});
+ const passiveTracking=require('./passive-tracking.cjs').createTracking();
+ const optionsChain=require('./options-chain.cjs').createOptionsChain();
  const patterns=require('./patterns.cjs').createPatterns(now=>scanFundamentals(services,now));
- const advance=async()=>{directory.refresh();return Promise.allSettled([
-  tickMorning(),modelSession().then(status=>status.ready&&research.tick(patterns.status()))
- ]);};
+ let advanceRunning=false;
+ const updateGate=require('./update-gate.cjs').createUpdateGate({jobsIdle:async()=>{
+  if(advanceRunning||patterns.busy()||localAI.busy()||equityResearchBusy(services)||
+    fundComparison.status().busy||passiveFunds.status().busy||optionsChain.busy())return false;
+  const status=await services.scorer.call('status');
+  return status?.job?.running===false;
+ }});
+ app.locals.prepareUpdate=updateGate.prepare;
+ app.locals.cancelUpdate=updateGate.cancel;
+ const advance=async()=>{
+  if(updateGate.paused()||advanceRunning)return;
+  advanceRunning=true;
+  try{
+   directory.refresh();fundComparison.tick();passiveFunds.tick();warmEquityResearch(services);
+   const scan=patterns.status();
+   await Promise.allSettled([tickMorning(),modelSession().then(status=>status.ready&&research.tick(scan))]);
+  }finally{advanceRunning=false;}
+ };
  const schedule=setInterval(advance,30000);schedule.unref();
  const token=req=>/(?:^|;\s*)desk_sid=([a-f0-9]{64})(?=;|$)/.exec(req.headers.cookie||'')?.[1]||'';
  app.use((req,res,next)=>{
@@ -49,17 +73,36 @@ function gateway(services,mode){
  app.get('/',(req,res)=>res.sendFile(path.join(assets,'index.html')));
  app.use('/assets',express.static(assets,{index:false}));
  app.get('/health',api(async(req,res)=>{const checks=await Promise.all(Object.entries(services).map(async([name,s])=>{try{return [name,(await s.call('health')).ok===true];}catch{return [name,false];}}));res.status(checks.every(x=>x[1])?200:503).json({database:mode,version:require('./package.json').version,revision:process.env.DESK_REVISION||null,services:Object.fromEntries(checks)});}));
+ app.use(['/api','/scorer'],(req,res,next)=>{
+  if(updateGate.enter(res))next();
+  else res.set('Retry-After','10').status(503).json({error:'Parallax is applying a tested update. Try again shortly.'});
+ });
  for(const action of ['register','login'])app.post('/api/'+action,api(async(req,res)=>{
   const result=await services.identity.call(action,req.body);const {token:t,generation,...account}=result;
+  updateGate.activity();
   research.forget(token(req));
   res.cookie('desk_sid',t,{httpOnly:true,sameSite:'strict',path:'/',...(req.body.remember===true?{maxAge:account.expires-Date.now()}:{})});res.json(account);
  }));
- app.use(['/api','/scorer'],(req,res,next)=>services.identity.call('me',{token:token(req)}).then(user=>{req.user=user;next();},next));
+ app.use(['/api','/scorer'],(req,res,next)=>services.identity.call('me',{token:token(req)}).then(user=>{req.user=user;updateGate.activity();next();},next));
  app.get('/api/instruments',api(async(req,res)=>res.json(directory.find(req.query))));
- app.get('/api/research/fund-comparison', (req,res)=>res.json(fundComparison.status()));
+ app.get('/api/research/fund-comparison', (req,res)=>res.json(fundComparison.tick()));
  app.post('/api/research/fund-comparison/refresh',(req,res)=>res.json(fundComparison.refresh()));
+ app.get('/api/research/passive-funds',(req,res)=>res.json(passiveFunds.tick()));
+ app.post('/api/research/passive-funds/refresh',(req,res)=>res.json(passiveFunds.refresh()));
+ app.get('/api/research/passive-funds/disclosure',api(async(req,res)=>{
+  const {data}=passiveFunds.status(),code=String(req.query.code||'');
+  const row=data.items.find(item=>item.code===code);
+  if(!row)return res.status(404).json({error:'This AMFI code is outside the passive catalogue.'});
+  const [tracking,facts]=await Promise.all([
+   passiveTracking.find(row,row.navDate||data.asOf),
+   require('./market-context.cjs').fundProfile(code).catch(()=>null)
+  ]);
+  res.json({...tracking,facts:facts?{benchmark:facts.benchmark,aumCr:facts.aumCr,aumDate:facts.aumDate,
+   expensePct:facts.totalExpenseRatioPct,expenseDate:facts.totalExpenseDate,sources:facts.sources}:null});
+ }));
  app.get('/api/research/patterns',api(async(req,res)=>res.json(patterns.status())));
- app.get('/api/releases',api(async(req,res)=>res.json(await releaseStatus())));
+ app.get('/api/research/options-chain',api(async(req,res)=>res.json(await optionsChain.get(String(req.query.symbol||'').toUpperCase()))));
+ app.get('/api/releases',api(async(req,res)=>res.json({...await releaseStatus(),managed:process.env.DESK_MANAGED==='1'})));
  app.get('/api/me',(req,res)=>res.json(req.user));
  for(const action of ['logout','revoke'])app.post('/api/'+action,api(async(req,res)=>{await services.identity.call(action,{token:token(req)});research.forget(token(req),req.user.username,action==='revoke');res.clearCookie('desk_sid',{path:'/',sameSite:'strict',httpOnly:true});res.json({ok:true});}));
  app.use('/api/ai',(req,res,next)=>{
@@ -67,6 +110,7 @@ function gateway(services,mode){
   next();
  });
  app.get('/api/ai/session',api(async(req,res)=>res.json(await aiStatus())));
+ app.get('/api/research/editions',api(async(req,res)=>res.json(editions.list(clock(Date.now()).day))));
  app.post('/api/ai/brief',api(async(req,res)=>{
   await requireModel(req);
   const preview=await research.run(publicAI,true);
@@ -84,9 +128,10 @@ function gateway(services,mode){
  }
  app.post('/api/ai/search',api(async(req,res)=>res.json(await research.resolveSearch(await requireModel(req),req.body.kind,req.body.query,directory.find))));
  app.post('/api/ai/explain',api(async(req,res)=>res.json(await research.explain(await requireModel(req),req.body.topic,req.body.symbol,instrumentEvidence))));
- app.get('/api/ai/decision-desk',api(async(req,res)=>{
+ async function readDecisions(username){
   const now=Date.now();
-  const [book,feed]=await Promise.all([services.notebook.call('list',{owner:req.user.username}),macroHeadlines(now).catch(()=>null)]);
+  const [book,feed,news]=await Promise.all([services.notebook.call('list',{owner:username}),
+   macroHeadlines(now).catch(()=>null),headlines(now).catch(()=>null)]);
   const watch=book.entries.filter(entry=>entry.kind==='Watchlist');
   const cache=new Map(await Promise.all(watch.map(async entry=>{
    const kind=entry.instrument||(/^\d{5,7}$/.test(entry.symbol)?'fund':'stock');
@@ -94,8 +139,18 @@ function gateway(services,mode){
   })));
   const macro=macroContext(feed,now);
   const setups=new Map((watch.length?patterns.status().items:[]).map(item=>[item.symbol,item]));
-  res.json({asOf:new Date(now).toISOString(),macro,
-   items:rankedDecisions(watch,{bars:patterns.bars,signal:symbol=>setups.get(symbol),lookup:directory.lookup,cache,macro,now})});
+  const companies=watch.length?scanFundamentals(services,now).companies:undefined;
+  return {asOf:new Date(now).toISOString(),revision:book.revision,macro,
+   items:rankedDecisions(watch,{bars:patterns.bars,signal:symbol=>setups.get(symbol),lookup:directory.lookup,
+    cache,macro,headlines:[...(news?.items||[]),...(feed?.items||[])],companies,now})};
+ }
+ app.get('/api/ai/decision-desk',api(async(req,res)=>res.json(await readDecisions(req.user.username))));
+ app.post('/api/ai/decision-review',api(async(req,res)=>{
+  const sid=await requireModel(req);
+  const queue=await readDecisions(req.user.username);
+  if(queue.revision!==req.body.revision)throw Object.assign(Error('Your watchlist changed. Refresh the priorities and try again.'),{status:422});
+  if(!queue.items.length)throw Object.assign(Error('Save at least one instrument to review.'),{status:422});
+  res.json(await research.reviewDecisions(sid,decisionBrief(queue.items,queue.asOf)));
  }));
  app.post('/api/ai/macro',api(async(req,res)=>res.json(await research.reviewMacro(await requireModel(req),async()=>{
   const now=Date.now(),feed=await macroHeadlines(now).catch(()=>null);

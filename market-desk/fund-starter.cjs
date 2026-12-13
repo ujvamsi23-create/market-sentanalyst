@@ -21,9 +21,22 @@ function starterCatalogue(master){
   return {asOf:master.asOf,starter:true,segments};
 }
 
-let bundled;
+let bundled, passive, master;
+function bundledMaster(){
+  return master||=JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'amfi-directory.json.gz'))));
+}
 function bundledCatalogue(){
-  if(!bundled)bundled=starterCatalogue(JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'amfi-directory.json.gz')))));
+  if(!bundled)bundled=starterCatalogue(bundledMaster());
   return bundled;
 }
-module.exports={starterCatalogue,bundledCatalogue};
+function bundledPassive(){
+  if(passive)return passive;
+  const catalog=bundledMaster();
+  const items=catalog.rows.flatMap(([code,name,amc,category,plan])=>{
+    if(/fund of funds|\bfofs?\b/i.test(category+' '+name))return [];
+    const kind=/\b(?:ETFs?|exchange[ -]traded fund)\b/i.test(name)?'ETF':/\bindex\b/i.test(category+' '+name)?'Index fund':null;
+    return kind?[{code:String(code),name,amc,category,kind,plan:/\bdirect\b/i.test(plan||name)?'Direct':kind==='ETF'?'ETF':'Regular'}]:[];
+  });
+  return passive={asOf:catalog.asOf,starter:true,source,items};
+}
+module.exports={starterCatalogue,bundledCatalogue,bundledPassive};

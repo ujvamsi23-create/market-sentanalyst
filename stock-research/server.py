@@ -183,7 +183,7 @@ def table_rows(soup, section):
     return rows, header[1:]
 
 
-def parse_screener(html, ticker, captured=None):
+def parse_screener(html, ticker, captured=None, *, include_non_march=False):
     captured = captured or today()
     soup = BeautifulSoup(html, 'html.parser')
     pl, dates = table_rows(soup, 'profit-loss')
@@ -199,9 +199,10 @@ def parse_screener(html, ticker, captured=None):
         return None
     history = []
     for i, date in enumerate(dates):
-        # Other year ends are preserved as unsupported rather than relabelled March.
-        match = re.fullmatch(r'Mar\s+(\d{4})', date)
-        if not match:
+        # The legacy score uses only March year ends. Research profiles can
+        # display the fiscal period actually printed on each annual statement.
+        match = re.fullmatch(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})', date)
+        if not match or (not include_non_march and match[1] != 'Mar'):
             continue
         sales = cell(pl, ['sales', 'revenue'], i)
         pat = cell(pl, ['net profit'], i)
@@ -209,12 +210,14 @@ def parse_screener(html, ticker, captured=None):
         op = cell(pl, ['operating profit'], i)
         payout = cell(pl, ['dividend payout %'], i)
         j = rdates.index(date) if date in rdates else None
-        history.append({'year': int(match[1]), 'sales': sales, 'pat': pat,
+        history.append({'year': int(match[2]), 'sales': sales, 'pat': pat,
                         'opm': 100 * op / sales if op is not None and sales and sales > 0 else cell(pl, ['opm %'], i),
                         'roce': cell(ratios, ['roce %'], j) if j is not None else None,
                         'tax': pbt - pat if pbt is not None and pat is not None else None,
                         'dividend': pat * payout / 100 if pat is not None and payout is not None else None,
                         'price': None})
+        if include_non_march:
+            history[-1]['period'] = date
     if not history:
         raise SourceError('No March financial year ends; this screen requires a separate fiscal-calendar mapping')
     top = {}
@@ -235,7 +238,7 @@ def parse_screener(html, ticker, captured=None):
         if not year and dt.isoformat() > captured:
             dt = dt.replace(year=dt.year - 1)
         quote_date = dt.isoformat()
-    latest_date = 'Mar ' + str(history[-1]['year'])
+    latest_date = history[-1].get('period', 'Mar ' + str(history[-1]['year']))
     i = bsdates.index(latest_date) if latest_date in bsdates else None
     capital = cell(bs, ['equity capital', 'share capital'], i) if i is not None else None
     reserves = cell(bs, ['reserves'], i) if i is not None else None

@@ -1,7 +1,7 @@
 'use strict';
 
 const endpoint = 'http://127.0.0.1:11434';
-const supported = ['parallax-research:latest', 'qwen3.5:4b', 'qwen3.5:9b'];
+const supported = ['parallax-research:latest', 'qwen3.5:4b', 'qwen3.5:9b', 'qwen3.5:2b', 'qwen3.5:0.8b'];
 const nse = 'https://www.nseindia.com/all-reports';
 const fault = (status, message, retryMs) => Object.assign(new Error(message), {status, retryMs});
 const format = {
@@ -96,7 +96,7 @@ function createLocalAI({request=fetch, now=Date.now} = {}) {
     try { return parseReport(raw,sources,session.model,now()); }
     catch { throw fault(502,'The local model returned incomplete analysis. The source data is still available.'); }
   }
-  return {status,generate};
+  return {status,generate,busy:()=>running};
 }
 
 module.exports={createLocalAI,parseReport,nse};

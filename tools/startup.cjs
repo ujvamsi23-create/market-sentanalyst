@@ -5,7 +5,7 @@ const path = require('node:path');
 const {fork, spawn, spawnSync} = require('node:child_process');
 const {DatabaseSync} = require('node:sqlite');
 const {setTimeout: sleep} = require('node:timers/promises');
-const {privateDirectory} = require('./release.cjs');
+const {privateDirectory,busy} = require('./release.cjs');
 
 const repo = path.resolve(__dirname, '..');
 const windows = process.platform === 'win32';
@@ -17,6 +17,7 @@ const vbsFile = path.join(state, 'start.vbs');
 const plist = path.join(os.homedir(), 'Library', 'LaunchAgents', `${task}.plist`);
 const launchDomain = windows ? null : `gui/${process.getuid()}`;
 const logFile = path.join(state, 'startup.log');
+const statusFile = path.join(state, 'status.json');
 
 function read(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
@@ -96,7 +97,7 @@ async function health(privatePath) {
   try {
     const result = await fetch(`http://127.0.0.1:${running.port}/health`, {signal: AbortSignal.timeout(2500)});
     const data = await result.json();
-    return {running, healthy: result.ok && data.database === running.database &&
+    return {running, revision: data.revision || running.revision, healthy: result.ok && data.database === running.database &&
       ['identity', 'notebook', 'scorer', 'feeds'].every(name => data.services?.[name] === true)};
   } catch { return {running, healthy: false}; }
 }
@@ -105,19 +106,53 @@ function retryDelay(failures) {
   return 15000 * 2 ** Math.min(failures, 4);
 }
 
+function eligibleUpdate(child, ownedPid, check, candidate) {
+  return Boolean(child?.connected && check?.healthy && ownedPid === check.running.pid &&
+    check.revision && candidate && candidate !== check.revision);
+}
+
+function requestUpdate(child, id, timeout=3500) {
+  return new Promise(resolve=>{
+    let settled=false;
+    function finish(ready) {
+      if(settled)return;
+      settled=true;
+      clearTimeout(timer);
+      child.off('message',respond);
+      child.off('disconnect',disconnect);
+      if(!ready&&child.connected)child.send({type:'cancel-update',id},()=>{});
+      resolve(ready);
+    }
+    function respond(message) {
+      if(message?.type==='update-readiness'&&message.id===id)finish(message.ready===true);
+    }
+    const disconnect=()=>finish(false);
+    const timer=setTimeout(disconnect,timeout);
+    child.on('message',respond);
+    child.once('disconnect',disconnect);
+    child.send({type:'prepare-update',id},error=>{if(error)finish(false);});
+  });
+}
+
 async function supervise() {
   const config = read(configFile);
   if (!config) return;
   const log = new DatabaseSync(path.join(state, 'supervisor.sqlite'));
-  try { log.exec('BEGIN IMMEDIATE'); } catch (error) { log.close(); if (error.errcode === 5) return; throw error; }
+  try { log.exec('BEGIN IMMEDIATE'); } catch (error) { log.close(); if (busy(error)) return; throw error; }
   let child, failures = 0, unhealthy = 0, stop = false, gatewayPid, checkingRelease = false, recovering = false;
+  let candidate, launchTested = false, updateId = 0, updateInProgress = false;
   let nextReleaseCheck = Date.now() + 600_000;
+  let nextActivation = 0;
   const shutdown = () => { stop = true; if (child?.connected) child.disconnect(); };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
   function report(message) {
     if (!child && fs.existsSync(logFile) && fs.statSync(logFile).size > 262144) fs.renameSync(logFile, `${logFile}.previous`);
     fs.appendFileSync(logFile, `${new Date().toISOString()} ${message}\n`, {mode: 0o600});
+  }
+  function status(phase, detail, retryAt) {
+    try { atomic(statusFile,JSON.stringify({pid:process.pid,phase,detail,retryAt,updated:Date.now()})); }
+    catch(error){report(`Could not write launcher status: ${error.message}`);}
   }
   async function wait(milliseconds) {
     const deadline = Date.now() + milliseconds;
@@ -131,8 +166,20 @@ async function supervise() {
       childProcess.once('error', error => report(`Unable to start ${file}: ${error.message}`));
     } finally { fs.closeSync(output); }
   }
+  function checkRelease(mode, env) {
+    const output=fs.openSync(logFile,'a',0o600);
+    try {
+      const checker=fork(path.join(__dirname,'release.cjs'),[mode,'--check'],{cwd:repo,windowsHide:true,env,stdio:['ignore',output,output,'ipc']});
+      checker.on('message',message=>{if(message?.type==='selected-release')candidate=message.revision;});
+      checker.once('error',error=>report(`Release check failed: ${error.message}`));
+      checker.once('close',code=>{
+        checkingRelease=false;
+        nextReleaseCheck=Date.now()+(code===0?30*60_000:60_000);
+      });
+    } finally {fs.closeSync(output);}
+  }
   const env = {...process.env, PATH: config.path || process.env.PATH, DESK_PRIVATE: config.private, DESK_PORT: config.port,
-    GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never', PIP_NO_INPUT: '1', NODE_NO_WARNINGS: '1'};
+    DESK_MANAGED:'1',GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never', PIP_NO_INPUT: '1', NODE_NO_WARNINGS: '1'};
   for (const key of ['DESK_PYTHON', 'DESK_MONGOD']) if (config[key]) env[key] = config[key];
   try {
     while (!stop && fs.existsSync(configFile)) {
@@ -146,15 +193,25 @@ async function supervise() {
       if (check?.healthy) {
         failures = 0;
         unhealthy = 0;
+        status('ready',checkingRelease?'Checking for a tested release.':candidate&&candidate!==check.revision?'A tested update is waiting for an idle window.':'Gateway ready.');
         if (!checkingRelease && Date.now() >= nextReleaseCheck) {
           checkingRelease = true;
-          nextReleaseCheck = Date.now() + 30 * 60_000;
-          background('release.cjs', [mode, '--check'], env, () => { checkingRelease = false; });
+          checkRelease(mode,env);
         }
-        await wait(15000);
+        if(!updateInProgress&&Date.now()>=nextActivation&&eligibleUpdate(child,gatewayPid,check,candidate)){
+          nextActivation=Date.now()+60000;
+          if(await requestUpdate(child,++updateId)){
+            updateInProgress=true;
+            launchTested=true;
+            status('updating','Activating the tested release during an idle window.');
+            if(child?.connected)child.disconnect();
+          }
+        }
+        await wait(updateInProgress?1000:15000);
         continue;
       }
       if (child) {
+        status(updateInProgress?'updating':'starting',updateInProgress?'Waiting for the idle gateway to stop.':'Waiting for the gateway and service workers.');
         if (gatewayPid && ++unhealthy === 5) {
           report('Gateway health checks failed repeatedly. Restarting the supervised launch.');
           if (child.connected) child.disconnect();
@@ -162,12 +219,14 @@ async function supervise() {
         await wait(15000);
         continue;
       }
-      if (check) { await wait(15000); continue; }
+      if (check) { status('waiting','Another gateway is using this private data directory.');await wait(15000); continue; }
+      updateInProgress=false;
       const started = Date.now();
       const output = fs.openSync(logFile, 'a', 0o600);
-      try { child = fork(path.join(__dirname, 'release.cjs'), [mode], {cwd: repo, windowsHide: true, env, stdio: ['ignore', output, output, 'ipc']}); }
+      try { child = fork(path.join(__dirname, 'release.cjs'), launchTested?[mode,'--launch-tested']:[mode], {cwd: repo, windowsHide: true, env, stdio: ['ignore', output, output, 'ipc']}); }
       finally { fs.closeSync(output); }
-      child.on('message', message => { gatewayPid = message.gatewayPid; });
+      launchTested=false;
+      child.on('message', message => { if(message.type==='gateway-started')gatewayPid=message.gatewayPid; });
       const completed = new Promise(resolve => {
         child.once('exit', resolve);
         child.once('error', () => resolve(null));
@@ -178,7 +237,13 @@ async function supervise() {
         if (!stop) report(`Supervised launch exited (${code ?? 'interrupted'}) after ${Math.round((Date.now() - started) / 1000)} s.`);
       });
       unhealthy = 0;
-      await wait(retryDelay(failures++));
+      const delay=retryDelay(failures++);
+      status('starting','Selecting a tested release and starting the gateway.',Date.now()+delay);
+      await Promise.race([completed,wait(delay)]);
+      if(!child&&!updateInProgress){
+        status('retrying','Gateway exited before becoming ready. Retrying automatically.',Date.now()+delay);
+        await wait(delay);
+      }
     }
   } finally { shutdown(); log.close(); }
 }
@@ -200,7 +265,9 @@ async function main([action, ...args]) {
   } else if (action === 'status') {
     const config = read(configFile);
     const check = await health(config?.private || privateDirectory());
-    console.log(`${registration(action)}. Gateway ${check?.healthy ? `healthy on http://127.0.0.1:${check.running.port}/` : 'has no healthy listener'}.`);
+    console.log(`${registration(action)}. Gateway ${check?.healthy ? `healthy on http://127.0.0.1:${check.running.port}/${check.revision?` (${check.revision.slice(0,12)})`:''}` : 'has no healthy listener'}.`);
+    const progress=read(statusFile);
+    if(progress&&Date.now()-progress.updated<5*60_000)console.log(`${progress.detail}${progress.retryAt?` Next retry by ${new Date(progress.retryAt).toLocaleTimeString()}.`:''}`);
   } else if (action === 'url') {
     const config = read(configFile);
     const check = await health(config?.private || privateDirectory());
@@ -211,5 +278,5 @@ async function main([action, ...args]) {
   } else throw Error('Usage: node tools/startup.cjs install|status|start|remove [--offline|--native-mongo|--mongo] [--private PATH] [--port PORT]');
 }
 
-module.exports = {configuration, retryDelay, health};
+module.exports = {configuration, retryDelay, health, eligibleUpdate, requestUpdate};
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });

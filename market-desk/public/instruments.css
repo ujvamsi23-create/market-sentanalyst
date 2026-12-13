@@ -95,5 +95,8 @@
 .fund-rank[data-leader=true]{color:#ffcf82}
 .fund-row-compare{border:1px solid #625781;border-radius:6px;padding:3px 7px;background:#29243f;color:#e6d6ff;font-size:.8rem;white-space:nowrap}
 .fund-row-compare[aria-pressed=true]{border-color:#4aa58b;color:#87e3c6}
+.passive-disclosure{margin:12px 0;padding:14px;border:1px solid #625781;border-radius:8px;background:#1e1d32}
+.passive-disclosure ul{padding-left:20px}
+.fund-jump button[aria-pressed=true]{border-color:#b091e3;background:#2d2546;color:#ead7ff}
 @media(max-width:540px){.fund-lab-head h2{font-size:2rem}.fund-highlight{grid-template-rows:auto auto auto}.fund-filters label{flex-basis:100%}.fund-lab .breakout-counts .stat{flex:1 1 40%}}
 @media(max-width:540px){.picker-menu{position:relative;top:0}.picker-meta button{max-width:100%}.equity-chart-grid{grid-template-columns:minmax(0,1fr) 3.9em}.equity-chart svg.equity-volume{width:calc(100% - 3.9em - 6px)}}

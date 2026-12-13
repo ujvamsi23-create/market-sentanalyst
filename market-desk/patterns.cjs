@@ -86,6 +86,6 @@ function createPatterns(snapshotFor=()=>seed){
     return item?{...item,matches:item.matches.map(m=>({...m,name:models.find(x=>x.id===m.id).name}))}:null;
   }
   function bars(symbol){return (archive?.histories[symbol]||[]).map(([date,open,high,low,close,volume])=>({date,open,high,low,close,volume}));}
-  return {tick,status,bars,signal};
+  return {tick,status,bars,signal,busy:()=>!!job};
 }
 module.exports={createPatterns,assess,detect};

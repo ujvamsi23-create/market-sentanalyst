@@ -34,7 +34,9 @@ function ReleaseNotice({user}){
       h('small',{className:'kicker'},latest?'Update available':'Installed release'),h('h2',{id:'release-heading'},'What’s new in v'+item.version),
       h('p',{className:'muted'},'Running v'+current.version+' · '+hash(current)+(latest?' / Available '+hash(latest):'')),
       h('ul',null,item.highlights.map((line,i)=>h('li',{key:i},line))),
-      latest&&h('p',null,'To install, stop the desk with Ctrl+C in its terminal and run the same launch command again. The launcher tests the download before switching.'),
+      latest&&h('p',null,status.managed?
+        'The startup manager tests the release and applies it when the desk is idle. Your current tab can stay open while you finish.':
+        'Restart with the same launch command to install the tested update.'),
       h('small',null,status.state==='unavailable'?'The latest main update could not be verified. The desk will check again automatically.':(latest?'Update found on main':'Up to date with main')+' · Checked '+new Date(status.checkedAt).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})+' IST'),
       h('div',{className:'tools'},h('button',{className:'btn',onClick:()=>ref.current.close()},'Close'))));
 }

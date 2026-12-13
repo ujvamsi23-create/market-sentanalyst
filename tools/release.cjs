@@ -19,6 +19,12 @@ function command(file, args, cwd, options = {}) {
   return (result.stdout || '').trim();
 }
 const git = (repo, args) => command('git', args, repo, {timeout:25000, env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'}});
+const busy = error => [5, 6].includes(Number(error.errcode) & 255);
+const usable = entry => !!(entry && fs.existsSync(path.join(entry.dir, 'market-desk', 'start.cjs')));
+function savedVersion(db, mode) {
+  const row = db.prepare('SELECT state FROM versions WHERE mode=?').get(mode);
+  return row ? JSON.parse(row.state) : {};
+}
 function sameDependencies(a,b){
   return ['package.json','package-lock.json'].every(file=>{
     const read=dir=>fs.existsSync(path.join(dir,file))?fs.readFileSync(path.join(dir,file),'utf8').replace(/\r\n/g,'\n'):null;
@@ -48,19 +54,33 @@ function prepare(release, source, mode, previous){
   const suite=fs.readdirSync(path.join(desk,'test')).filter(name=>name.endsWith('.test.cjs')).sort();
   command(process.execPath,['--test',...suite.map(name=>path.join(desk,'test',name))],release,{stdio:'inherit',env});
   command(python,['-m','unittest','-q','test_server'],path.join(release,'stock-research'),{stdio:'inherit',env});
+  if(fs.readdirSync(path.join(desk,'test')).some(name=>/^test_.*\.py$/.test(name)))
+    command(python,['-m','unittest','discover','-q','-s',path.join(desk,'test'),'-p','test_*.py'],desk,{stdio:'inherit',env});
   command(process.execPath,['test_ui.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
   command(process.execPath,['tests.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
   command(process.execPath,[path.join(__dirname,'release-smoke.cjs'),release,python],release,{stdio:'inherit',env,timeout:65000});
 }
-function select({repo,cache,mode,rollback=false,verify=prepare,log=console.log}){
+function select({repo,cache,mode,rollback=false,testedOnly=false,checkOnly=false,verify=prepare,log=console.log}){
   fs.mkdirSync(cache,{recursive:true});
   const db=new DatabaseSync(path.join(cache,'versions.sqlite'));
   try{
-    db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS versions(mode TEXT PRIMARY KEY, state TEXT NOT NULL); BEGIN IMMEDIATE');
-    const old=db.prepare('SELECT state FROM versions WHERE mode=?').get(mode);
-    const s=old?JSON.parse(old.state):{};
+    db.exec('PRAGMA busy_timeout=5000');
+    if(testedOnly){
+      const current=savedVersion(db,mode).active;
+      if(!usable(current))throw Error('There is no tested version available to launch.');
+      return current;
+    }
+    try{db.exec('CREATE TABLE IF NOT EXISTS versions(mode TEXT PRIMARY KEY, state TEXT NOT NULL); BEGIN IMMEDIATE');}
+    catch(error){
+      if(!busy(error))throw error;
+      if(!rollback&&!checkOnly){
+        const current=savedVersion(db,mode).active;
+        if(usable(current)){log('Release verification is in progress. Launching the last tested version.');return current;}
+      }
+      throw Error('Release verification is already in progress. Retry shortly.',{cause:error});
+    }
+    const s=savedVersion(db,mode);
     const save=()=>db.prepare('INSERT OR REPLACE INTO versions VALUES(?,?)').run(mode,JSON.stringify(s));
-    const usable=x=>!!(x&&fs.existsSync(path.join(x.dir,'market-desk','start.cjs')));
     if(rollback){
       if(!usable(s.previous))throw Error('This device has no previous tested version.');
       s.blocked=s.active.sha;s.active=s.previous;s.previous=null;save();db.exec('COMMIT');return s.active;
@@ -102,13 +122,20 @@ function main({args=process.argv.slice(2),choose=select,launch=fork,log=console.
   const mode=args.includes('--mongo')||args.includes('--native-mongo')?'mongo':'sqlite';
   const local=privateDirectory();
   const cache=path.join(local,'releases',crypto.createHash('sha256').update(fs.realpathSync(root)).digest('hex').slice(0,12));
-  const release=choose({repo:root,cache,mode,rollback:args.includes('--rollback')});
+  const release=choose({repo:root,cache,mode,rollback:args.includes('--rollback'),testedOnly:args.includes('--launch-tested'),checkOnly:args.includes('--check')});
   log('Selected '+release.sha.slice(0,12)+' ('+mode+').');
-  if(args.includes('--check'))return;
+  if(args.includes('--check')){
+    if(process.connected)process.send({type:'selected-release',revision:release.sha},()=>process.disconnect());
+    return;
+  }
   const file=path.join(release.dir,'market-desk','start.cjs');
   const child=launch(file,mode==='sqlite'?['--offline']:args.includes('--native-mongo')?['--native-mongo']:[],{
     stdio:['ignore','inherit','inherit','ipc'],env:{...process.env,DESK_PRIVATE:local,DESK_PYTHON:pythonFor(release.dir),DESK_REVISION:release.sha}});
-  if(process.connected)process.send({gatewayPid:child.pid});
+  if(process.connected){
+    process.send({type:'gateway-started',gatewayPid:child.pid,revision:release.sha});
+    process.on('message',message=>{if(child.connected&&['prepare-update','cancel-update'].includes(message?.type))child.send(message,()=>{});});
+    child.on('message',message=>{if(process.connected&&message?.type==='update-readiness')process.send(message,()=>{});});
+  }
   const stop=()=>{if(child.connected)child.disconnect();};
   if(process.send){
     if(process.connected)process.on('disconnect',stop);
@@ -119,5 +146,5 @@ function main({args=process.argv.slice(2),choose=select,launch=fork,log=console.
   child.once('error',error=>{console.error(error.message);process.exitCode=1;});
   child.once('exit',(status)=>{process.exitCode=status??1;if(process.connected)process.disconnect();});
 }
-module.exports={main,select,prepare,privateDirectory};
+module.exports={main,select,prepare,privateDirectory,busy};
 if(require.main===module){try{main();}catch(e){console.error(e.message);process.exitCode=1;}}

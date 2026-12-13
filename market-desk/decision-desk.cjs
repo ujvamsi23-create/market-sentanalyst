@@ -3,7 +3,7 @@ const large=require('./large-cap-observations.json');
 const equities=require('./equity-observations.json');
 const snapshots=require('./snapshots.json');
 const market=require('./market-context-data.json');
-const {indicators,regression}=require('./public/equity-chart.js');
+const {indicators,regression,trendline}=require('./public/equity-chart.js');
 
 const dayMs=86400000;
 const chartPeriods=new Set([0,20,60,120]);
@@ -75,7 +75,31 @@ function relevantDrivers(kind,exposure){
   return names;
 }
 
-function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,cache=new Map(),macro=[],now=Date.now()}={}){
+function companyEvidence(profile,today){
+  const years=Array.isArray(profile?.financials)?profile.financials.filter(row=>Number.isInteger(row.year)).sort((a,b)=>a.year-b.year):[];
+  const last=years.at(-1),prior=years.at(-2),asOf=profile?.financialsCapturedAt||profile?.capturedAt;
+  if(!last||!asOf||asOf.slice(0,10)>today)return null;
+  const pct=key=>prior?.year===last.year-1&&Number.isFinite(last[key])&&prior[key]>0?
+    round(100*(last[key]/prior[key]-1)):null;
+  return {year:last.year,asOf,salesChange:pct('sales'),profitChange:pct('pat'),roce:round(last.roce),
+    stale:Date.parse(today)-Date.parse(asOf)>90*dayMs,url:safeUrl(profile.source)};
+}
+
+function companyHeadlines(items,now,symbol,name){
+  const words=String(name||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/ +/).filter(Boolean);
+  const phrase=words.length>1?words.slice(0,2).join(' '):words[0]?.length>=6?words[0]:'';
+  const seen=new Set();
+  return [...items].sort((a,b)=>Date.parse(b.published)-Date.parse(a.published)).filter(item=>{
+    const age=now-Date.parse(item.published),title=String(item.title||'');
+    if(!(age>=0&&age<=3*dayMs&&safeUrl(item.url))||seen.has(item.url))return false;
+    const found=(symbol.length>=3&&title.split(/[^A-Za-z0-9&]+/).includes(symbol))||
+        (phrase&&title.toLowerCase().replace(/[^a-z0-9]+/g,' ').includes(phrase));
+    if(found)seen.add(item.url);
+    return found;
+  }).slice(0,2).map(({title,publisher,published,url})=>({title,publisher,published,url}));
+}
+
+function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,cache=new Map(),macro=[],headlines=[],companies=large.companies,now=Date.now()}={}){
   const today=istDay(now), instruments=new Map();
   for(const entry of entries){
     if(entry.kind!=='Watchlist')continue;
@@ -92,7 +116,10 @@ function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,ca
     const stale=!Number.isFinite(age)||age<0||age>7;
     const move=lookback&&lookback.close>0?round(100*(last.close/lookback.close-1)):null;
     const metadata=lookup(kind,symbol);
-    const sector=kind==='stock'?large.companies[symbol]?.sector:metadata?.category;
+    const profile=kind==='stock'&&Object.hasOwn(companies,symbol)?companies[symbol]:null;
+    const sector=kind==='stock'?profile?.sector:metadata?.category;
+    const company=companyEvidence(profile,today);
+    const news=kind==='stock'?companyHeadlines(headlines,now,symbol,metadata?.name||profile?.name):[];
     const setup=kind==='stock'?signal(symbol):null;
     const trigger=setup?.session===last?.date?setup?.matches?.[0]?.level:null;
     const level=round(trigger);
@@ -130,7 +157,18 @@ function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,ca
         risk:'Category is a first check. Company hedges, costs and portfolio exposures can change the actual effect.',
         invalidation:'Drop the macro flag if the latest filing or factsheet shows immaterial exposure.'};
     }
-    return {symbol,kind,name:metadata?.name||entry.note||symbol,holding,exposure,macroEvidence,...decision,
+    if(!stale&&decision.priority<=65&&news.length){
+      decision={priority:holding?75:55,action:'Verify company news',
+        reason:'Recent public coverage mentions this company. Check the original announcement for material details.',
+        risk:'A headline match can omit context, timing or the actual impact on earnings and liquidity.',
+        invalidation:'Drop the news flag if the exchange filing shows no material change.'};
+    }else if(!stale&&decision.priority<=50&&company&&!company.stale&&company.profitChange!==null&&company.profitChange<=-10){
+      decision={priority:holding?62:38,action:'Check earnings deterioration',
+        reason:'Reported annual profit declined at least 10% from the preceding financial year.',
+        risk:'Verify one-off items, cash conversion and whether the next filing changes the trend.',
+        invalidation:'Reassess when a newer comparable filing explains or reverses the decline.'};
+    }
+    return {symbol,kind,name:metadata?.name||entry.note||symbol,holding,exposure,company,news,macroEvidence,...decision,
       evidence:last?{date:last.date,close:last.close,move,rsi:kind==='stock'?round(last.rsi):null,source:series.source,url:series.url}:null};
   }).sort((a,b)=>b.priority-a.priority||a.symbol.localeCompare(b.symbol)||a.kind.localeCompare(b.kind));
 }
@@ -163,10 +201,34 @@ function chartEvidence({symbol,period,anchors,through},quote){
     const {close,rsi,volume}=row;
     return {date,close,rsi:round(rsi),volume:round(volume)};
   });
+  const drawn=trendline(rows,anchors);
+  const signal=quote.signal;
+  const pattern=Array.isArray(signal?.matches)&&rows.some(row=>row.date===signal.session)?{session:signal.session,volumeRatio:signal.volumeRatio,
+    matches:signal.matches.filter(item=>Number.isFinite(item.level)).map(({name,level})=>({name,level}))}:null;
   return {symbol,period:period||'All',sessions:rows.length,firstDate:first.date,lastDate:last.date,
     firstClose:first.close,lastClose:last.close,returnPct:round(100*(last.close/first.close-1)),rsi14:round(last.rsi),
     sma20:round(last.sma20),sma50:round(last.sma50),slopeInrPerSession:round(fit.slope),rSquared:round(fit.r2),
-    residualDeviationInr:round(fit.deviation),highlight,source:quote.source,url:safeUrl(quote.url)};
+    residualDeviationInr:round(fit.deviation),highlight,
+    drawnTrend:drawn?{from:drawn.from.date,to:drawn.to.date,sessionsBetween:drawn.end-drawn.start,slopeInrPerSession:round(drawn.slope)}:null,
+    pattern,source:quote.source,url:safeUrl(quote.url)};
 }
 
-module.exports={rankedDecisions,macroContext,chartRequest,chartEvidence};
+function decisionBrief(items,asOf){
+  const compact=items.slice(0,4).map(row=>({
+    symbol:row.symbol,kind:row.kind,holding:row.holding,exposure:row.exposure,reason:row.reason,
+    risk:row.risk,reassessWhen:row.invalidation,
+    observation:row.evidence&&{date:row.evidence.date,close:row.evidence.close,periodChangePct:row.evidence.move,rsi:row.evidence.rsi},
+    company:row.company&&{year:row.company.year,asOf:row.company.asOf,salesChange:row.company.salesChange,
+      profitChange:row.company.profitChange,roce:row.company.roce,stale:row.company.stale},
+    news:[...row.news,...row.macroEvidence].slice(0,2).map(({title,published})=>({title:String(title).slice(0,120),published}))
+  }));
+  const sources=items.slice(0,4).flatMap(row=>[
+    {title:row.symbol+' local market observations',url:row.evidence?.url},
+    {title:row.symbol+' annual company evidence',url:row.company?.url},
+    ...[...row.news,...row.macroEvidence].slice(0,2)
+  ].filter(source=>source.url));
+  const prompt='At '+asOf+', give a concise ranked research review for this local account. Follow the supplied order and use each exact symbol as the section heading. State whether it is a holding or watchlist candidate. Give a conditional next step for each, name the main risk and when to reassess. Use only supplied dated evidence. A headline is a lead; describe material impact conditionally. Never infer position size, cost basis, weights, or trading intent. Write at most 55 words per section. Observations: '+JSON.stringify(compact);
+  return {prompt,sources,scope:compact.map(row=>row.symbol)};
+}
+
+module.exports={rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief};

@@ -38,7 +38,7 @@ The browser talks to a single Express gateway bound to 127.0.0.1. The service pr
 
 For a standard installation the data directory is `%LOCALAPPDATA%\IndianMarketDesk`. The launch scripts also detect this workstation's existing installation at `C:\workspace\IndianMarketDesk-private`. To choose another local directory before first use, set `DESK_PRIVATE`. Keep the application on a trusted computer. Use a Windows directory accessible only to the intended user for private data. A Windows administrator or software running as the signed-in user can access a running application. The app serves HTTP over loopback.
 
-For a local offline backup, stop the app cleanly and copy the **entire** private directory to protected local storage using the same Windows account. Restore that directory with the app stopped. The key file is needed to read encrypted notes. MongoDB deployments also need a backup of the Docker data volume taken with MongoDB stopped. The application does not install a background schedule.
+See the [private offline backup and restore commands](../tools/OPERATIONS.md#private-offline-backup) for SQLite and native MongoDB. Docker MongoDB deployments also need a protected backup of the Docker volume taken with MongoDB stopped.
 
 ## Verification
 

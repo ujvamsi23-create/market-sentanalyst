@@ -13,7 +13,9 @@ node tools/startup.cjs remove
 
 On Windows, `install` takes effect on the next login and `start` runs the registered task now. On macOS, installation loads the agent for the current login. `remove` unregisters startup and stops the gateway owned by the supervisor. A gateway launched separately can keep running. The supervisor reuses a healthy matching gateway, checks its loopback `/health` endpoint, and retries failed starts with a 15-second to 4-minute delay. Its log is under `%LOCALAPPDATA%\ParallaxMarketDesk\startup` on Windows or `~/Library/Application Support/ParallaxMarketDesk/startup` on macOS. Private Desk application data remains in the original private directory.
 
-The supervisor looks for a release after ten minutes of healthy operation and about every thirty minutes after that. A release must pass existing Node and Python tests and start the real SQLite gateway with all four workers in a disposable private directory before it can be selected. The running gateway keeps its current revision. The checked update serves on the next managed launch, including login or a gateway restart. The smoke test exercises SQLite even when verifying a candidate for MongoDB. The actual MongoDB instance is started only on a real MongoDB launch. Fetch failures and rejected candidates keep the last usable version. Use `node tools/release.cjs --check` (with the same database arguments) to check manually without starting the real gateway.
+The supervisor checks for a release after ten minutes of healthy operation and about every thirty minutes after that. `status` shows the served revision and whether startup is waiting, retrying, checking, or applying an update. Candidates pass Node and Python tests and start a real SQLite gateway with all four workers in a disposable private directory. MongoDB starts only for a real MongoDB launch. Fetch failures and rejected candidates keep the last usable version. A launch that encounters a concurrent release check can reuse the last tested version. `node tools/release.cjs --check` checks manually without starting a live gateway. Pass the same database arguments as the live install.
+
+The supervisor automatically applies a tested update after its own gateway confirms an idle window and drains new requests. Recent signed-in activity, background research, or an unavailable readiness check delays activation. Account sessions remain in the private database when the gateway restarts. An independently running gateway and an older gateway that lacks the readiness check continue to serve until the next managed start. To adopt idle updates on an older installation, fast-forward the canonical checkout while its working tree is clean, then restart its registered launcher once during an idle window. Launcher tools run from that canonical checkout and can be updated there separately from the automatically staged application worktrees.
 
 ## macOS first install
 
@@ -21,12 +23,23 @@ Download `tools/install-mac.sh` from this repository and run it using `/bin/bash
 
 ## Local AI
 
-Run the platform command below to install Ollama, download `qwen3.5:4b`, and create the local `parallax-research` preset. The model download is several gigabytes. The Mac first-install script sets up the model when at least 8 GiB of free disk space is available. Pass `--data-only` to skip the download. If Ollama was already running, follow the prompt to restart it so the local-only configuration takes effect. The scripts preserve other settings in `~/.ollama/server.json`, disable cloud features for the local server, and verify that the model is installed.
+Run the platform command below to install Ollama, download `qwen3.5:4b`, and create the local `parallax-research` preset. The model download is several gigabytes. The Mac first-install script sets up the model when at least 8 GiB of free disk space is available. Pass `--data-only` to skip the download. If Ollama was already running, follow the prompt to restart it so the local-only configuration takes effect. Setup sends a short prompt to the loopback Ollama native runner and requires generated text. This checks for incomplete native runtime installations that can list models while inference fails. If it fails, inspect the Ollama server log and repair or upgrade the official Ollama install before repeating `node tools/model-smoke.cjs parallax-research`.
 
 ```text
 powershell -NoProfile -File tools/setup-model.ps1
 /bin/bash tools/setup-model-mac.sh
 ```
+
+## Private offline backup
+
+Stop the Desk and its startup supervisor during an idle window. Select a new directory on protected local storage. The copy contains the private settings, SQLite and native MongoDB data, and saved scorer observations. The command excludes disposable public caches, runtime locks, logs, and release worktrees. On Windows, protected settings still require the original Windows account to read. Docker MongoDB requires a separate protected volume backup.
+
+```text
+node tools/backup.cjs create --private ORIGINAL_PRIVATE_PATH NEW_BACKUP_DIRECTORY
+node tools/backup.cjs restore BACKUP_DIRECTORY NEW_PRIVATE_PATH
+```
+
+Restore verifies the backup hashes and writes to a new directory. Use `--private NEW_PRIVATE_PATH` when registering startup for the restored data. Keep the original data directory until you verify the restored Desk under the same account. Protect the backup directory with your account permissions and local storage encryption.
 
 ## Opt-in Codex recovery
 

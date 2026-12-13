@@ -105,8 +105,8 @@
         h('div',{className:'series-axis'},h('span',null,'70'),h('span',null,'30'))),
       h('div',{className:'series-dates'},h('span',null,data[0].date),h('span',null,data.at(-1).date)),
       h('label',{className:'series-slider'},'Inspect a session',h('input',{type:'range',min:0,max:size-1,value:current,'aria-valuetext':bar.date+' close '+fmt(bar.close)+(showRsi?', RSI '+fmt(bar.rsi):''),onChange:e=>C(Number(e.target.value))})),
-      showFit&&h('small',null,'Daily observations in INR. The regression fits the visible closes with bands at ±2 residual standard deviations.')),
-      symbol&&typeof Research!=='undefined'&&h(Research.ChartReview,{symbol,period:span,through:data.at(-1).date,anchors:selectedLine?[selectedLine.from.date,selectedLine.to.date]:[]}));
+      showFit&&h('small',null,'Daily observations in INR. The regression fits the visible closes with bands at Â±2 residual standard deviations.')),
+      symbol&&typeof Research!=='undefined'&&h(Research.ChartReview,{symbol,period:span,through:data.at(-1).date,anchors:showFit?anchors.filter(date=>date&&data.some(row=>row.date===date)):[]}));
   }
   const api={Chart,indicators,regression,trendline};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else scope.EquityChart=api;

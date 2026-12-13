@@ -49,8 +49,54 @@
     lot:'100', lots:'1', available:'100'
   };
 
+  function ListedOptions({symbol,side,apply}) {
+    const {useEffect,useState}=scope.React;
+    const [result,setResult]=useState(null),[error,setError]=useState('');
+    const [expiry,setExpiry]=useState(''),[expanded,expand]=useState(false);
+    useEffect(()=>{
+      const abort=new AbortController();
+      let timer;
+      async function load(){
+        try{
+          const response=await fetch('/api/research/options-chain?symbol='+encodeURIComponent(symbol),{signal:abort.signal});
+          const data=await response.json();
+          if(!response.ok)throw Error(data.error||'Exchange report unavailable.');
+          if(!abort.signal.aborted){
+            setResult(data);
+            if(data.refreshing)timer=setTimeout(load,2500);
+          }
+        }catch(e){if(!abort.signal.aborted)setError(e.message);}
+      }
+      load();
+      return ()=>{clearTimeout(timer);abort.abort();};
+    },[symbol]);
+    if(!result)return h('p',{role:'status'},error||'Checking the NSE derivatives report…');
+    const expiries=[...new Set(result.contracts.filter(r=>r.side===side).map(r=>r.expiry))];
+    const chosen=expiries.includes(expiry)?expiry:expiries[0];
+    const rows=result.contracts.filter(r=>r.side===side&&r.expiry===chosen);
+    if(Number.isFinite(result.spot))rows.sort((a,b)=>Math.abs(a.strike-result.spot)-Math.abs(b.strike-result.spot)||a.strike-b.strike);
+    return h('section',{className:'options-contracts'},
+      h('h3',null,symbol+' · '+(side==='CE'?'Monthly calls':'Monthly puts')),
+      h('p',{className:'muted'},'NSE end-of-day report · '+result.asOf+' · ',external('Download source report',result.source)),
+      result.refreshing&&h('p',{role:'status'},'Checking for a more recent report…'),
+      !rows.length?h('p',null,'No unexpired stock options are listed for this symbol in the available report.'):
+      h(scope.React.Fragment,null,
+        h('label',null,'Published expiry',h('select',{value:chosen,onChange:e=>{setExpiry(e.target.value);expand(false);}},
+          expiries.map(d=>h('option',{key:d,value:d},d)))),
+        h('div',{className:'tablewrap'},h('table',null,
+          h('thead',null,h('tr',null,['Strike','Traded close','Lot','Trades','Open interest','Calculator'].map(x=>h('th',{key:x,scope:'col'},x)))),
+          h('tbody',null,rows.slice(0,expanded?rows.length:12).map(r=>h('tr',{key:r.strike},
+            h('td',null,cash(r.strike)),h('td',null,r.close===null?'No traded close':cash(r.close)),h('td',null,r.lot),
+            h('td',null,r.trades??'—'),h('td',null,r.interest??'—'),
+            h('td',null,h('button',{type:'button',className:'pill','aria-label':'Use '+cash(r.strike)+' contract',
+              onClick:()=>apply(r,result.spot)},'Use contract'))))))),
+        rows.length>12&&h('button',{type:'button',className:'pill','aria-expanded':expanded,onClick:()=>expand(!expanded)},
+          expanded?'Show nearest strikes':'Show all '+rows.length+' strikes')));
+  }
+
   function Monthlies() {
     const [v, set] = scope.React.useState(initialContract);
+    const [lookup,setLookup]=scope.React.useState({symbol:'',revision:0});
     const setField = (name, value) => set(old => ({...old, [name]:value}));
     const isCall = v.mode === 'ACC', model = monthlyPlan(v);
     const setMode = mode => set(old => ({...old, mode, available:'0', strike:old.spot}));
@@ -64,9 +110,16 @@
       h('p', null, isCall ?
         'Hold the deliverable shares and write a monthly call at a price where you would sell them. Gains above the strike accrue to the option buyer.' :
         'Reserve the full strike value and write a monthly put at a price where you would buy the shares. A fall below the effective acquisition price creates a loss.'),
-      h('p', {className:'muted'}, 'Illustrative inputs. Copy the expiry, lot and premium from the listed single-stock contract.'),
+      h('p', {className:'muted'}, 'Use a published contract to fill expiry, strike and lot size. The dated close is an editable reference premium.'),
+      h('div',{className:'gridform'},
+        h(InstrumentPicker,{label:'NSE underlying',value:v.symbol,onChange:x=>setField('symbol',x.toUpperCase()),
+          onPick:r=>{setField('symbol',r.code);setLookup(o=>({symbol:r.code,revision:o.revision+1}));}}),
+        h('button',{type:'button',className:'pill',disabled:!/^[A-Z0-9][A-Z0-9&._-]{0,31}$/.test(v.symbol.trim()),
+          onClick:()=>setLookup(o=>({symbol:v.symbol.trim(),revision:o.revision+1}))},'Find listed contracts')),
+      lookup.symbol&&lookup.symbol===v.symbol.trim()&&h(ListedOptions,{symbol:lookup.symbol,key:lookup.revision,side:isCall?'CE':'PE',
+        apply:(r,spot)=>set(o=>({...o,expiry:r.expiry,spot:spot?String(spot):o.spot,strike:String(r.strike),lot:String(r.lot),
+          premium:r.close===null?'':String(r.close)}))}),
       h('div', {className:'gridform'},
-        h(InstrumentPicker,{label:'NSE underlying',value:v.symbol,onChange:x=>setField('symbol',x.toUpperCase()),onPick:r=>setField('symbol',r.code)}),
         field('Listed monthly expiry',v.expiry,x=>setField('expiry',x),{type:'date',min:todayIST()}),
         field('Current stock price (₹)',v.spot,x=>setField('spot',x)),
         field('Strike per share (₹)',v.strike,x=>setField('strike',x)),

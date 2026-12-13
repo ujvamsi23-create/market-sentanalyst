@@ -117,3 +117,24 @@ test('AI desk sorts fresh holdings, links public macro evidence and gates stale 
  assert.doesNotMatch(JSON.stringify(list),/Private thesis/);
  assert.equal(rankedDecisions(entries,{now:now+20*86400000})[0].action,'Wait for a current observation');
 });
+
+test('A local ranked review bundles dated company facts and news while omitting private notes and weight assumptions',()=>{
+  const {rankedDecisions,decisionBrief}=require('../decision-desk.cjs');
+  const now=Date.parse('2026-12-04T13:00:00Z'),published='2026-12-04T11:00:00Z';
+  const row={kind:'Watchlist',symbol:'TCS',instrument:'stock',holding:true,note:'PRIVATE-THESIS'};
+  const stock={symbol:'TCS',name:'Tata Consultancy Services',source:'https://example.com/filing',capturedAt:'2026-11-29',
+    financials:[{year:2025,sales:100,pat:20},{year:2026,sales:110,pat:10,roce:12}]};
+  const headlines=[{title:'TCS publishes a quarterly update',url:'https://example.com/news',published},
+    {title:'Unrelated title',url:'https://example.com/elsewhere',published}];
+  const list=rankedDecisions([row],{now,bars:()=>[{date:'2026-12-03',close:15}],companies:{TCS:stock},headlines});
+  assert.equal(list[0].company.profitChange,-50);
+  assert.equal(list[0].news.length,1);
+  assert.equal(list[0].holding,true);
+  assert.equal(list[0].action,'Verify company news');
+  const result=decisionBrief(list,new Date(now).toISOString());
+  assert.deepEqual(result.scope,['TCS']);
+  assert.match(result.prompt,/"profitChange":-50/);
+  assert.match(result.prompt,/"holding":true/);
+  assert.doesNotMatch(result.prompt,/PRIVATE-THESIS|Unrelated title/);
+  assert.ok(result.sources.some(s=>s.url==='https://example.com/filing'));
+});

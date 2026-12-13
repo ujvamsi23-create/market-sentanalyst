@@ -71,6 +71,15 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(c['sector'], 'Software')
         self.assertEqual(c['quoteDate'], '2026-11-16')
 
+    def test_december_statements_opt_in_preserves_period_and_score_calendar(self):
+        html = financial_html().replace('Mar 20', 'Dec 20')
+        with self.assertRaises(server.SourceError):
+            server.parse_screener(html, 'TEST', '2027-01-10')
+        profile = server.parse_screener(html, 'TEST', '2027-01-10', include_non_march=True)
+        self.assertEqual(profile['financials'][-1]['period'], 'Dec 2026')
+        self.assertEqual(profile['financials'][-1]['roce'], 25)
+        self.assertEqual(profile['equityCr'], 100)
+
     def test_missing_quote_date_is_never_assigned_today(self):
         c = server.parse_screener(financial_html().replace('16 Nov - close price', 'Quote'), 'TEST', '2026-11-16')
         self.assertIsNone(c['quoteDate'])

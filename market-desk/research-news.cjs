@@ -32,13 +32,21 @@ function digest(feed){
   for(const item of feed.items)groups[topics.findIndex(([,pattern])=>pattern.test(item.title))].items.push(item);
   return {asOf:feed.asOf,sections:groups.filter(g=>g.items.length),total:feed.items.length};
 }
-function createMorningFeed(read=headlines,now=Date.now){
+function createMorningFeed(read=headlines,now=Date.now,editions){
   let day='',stages;
-  async function stage(cache,key,cutoff){
+  async function stage(cache,key,cutoff,date){
     const slot=cache[key]||={};
+    const kind=key==='edition'?'news':key;
+    slot.feed ||= editions?.read(date,kind);
     if(slot.feed?.items.length||now()<slot.retryAt)return slot.feed;
-    if(!slot.pending)slot.pending=read(cutoff,cutoff).then(feed=>{
-      slot.feed=feed;slot.retryAt=now()+300000;return feed;
+    if(!slot.pending)slot.pending=Promise.resolve().then(()=>read(cutoff,cutoff)).then(feed=>{
+      const items=feed.items.filter(item=>Date.parse(item.published)<=cutoff);
+      slot.feed={...feed,items};slot.retryAt=now()+300000;
+      if(items.length)editions?.put(date,kind,slot.feed);
+      return slot.feed;
+    }).catch(()=>{
+      slot.retryAt=now()+60000;
+      return slot.feed;
     }).finally(()=>{slot.pending=null;});
     return slot.pending;
   }
@@ -47,12 +55,13 @@ function createMorningFeed(read=headlines,now=Date.now){
     if(date!==day){day=date;stages={};}
     const cache=stages,start=Date.parse(date+'T08:00:00+05:30'),edition=start+1800000;
     if(time<start)return {...digest(await read(time)),phase:'preview',collectedAt:null};
-    const early=await stage(cache,'collection',start);
-    const final=time>=edition?await stage(cache,'edition',edition):null;
+    const early=await stage(cache,'collection',start,date);
+    const final=time>=edition?await stage(cache,'edition',edition,date):null;
     const items=[...new Map([...(early?.items||[]),...(final?.items||[])].map(n=>[n.url,n])).values()]
       .sort((a,b)=>Date.parse(b.published)-Date.parse(a.published));
     return {...digest({asOf:new Date(final?edition:start).toISOString(),items}),
-      phase:time>=edition?'edition':'collection',collectedAt:early?.items.length?early.asOf:null};
+      phase:time>=edition?'edition':'collection',collectedAt:early?.items.length?early.fetchedAt||early.asOf:null,
+      editionSourcesReady:!!final?.items.length};
   }
   function tick(){
     const time=now(),mins=new Date(time+19800000).toISOString().slice(11,16);

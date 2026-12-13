@@ -8,6 +8,7 @@ const Research=(()=>{
   const at=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST':'—';
   const linkTV=s=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent('NSE:'+s);
   const linkGF=s=>'https://www.google.com/finance/quote/'+encodeURIComponent(s)+':NSE';
+  const tradingViewSignIn=()=>external('Sign in to TradingView','https://www.tradingview.com/accounts/signin/');
   function useResource(path,refresh=0){
     const [v,set]=useState({}),[attempt,retry]=useState(0);
     useEffect(()=>{
@@ -133,12 +134,16 @@ const Research=(()=>{
   }
   function IndexTile({row}){
     const [period,P]=useState(30);
-    const rows=row.history.slice(-period),values=rows.map(r=>r.close),lo=Math.min(...values),hi=Math.max(...values);
-    const pts=values.map((v,i)=>[i*320/(values.length-1||1),60-(v-lo)*52/(hi-lo||1)].join(',')).join(' ');
-
-    return h('section',{className:'index-tile'},h('div',{className:'index-title'},h('h3',null,row.name),h('span',{className:row.changePct>=0?'positive':'negative'},num(row.changePct)+'%')),
-      h('strong',null,num(row.price)),h('svg',{viewBox:'0 0 320 70',preserveAspectRatio:'none',role:'img','aria-label':row.name+' daily closes in index points'},h('polygon',{points:'0,70 '+pts+' 320,70'}),h('polyline',{points:pts})),
-      h('div',{className:'index-tools'},[5,30,90].map(n=>h('button',{key:n,'aria-pressed':period===n,onClick:()=>P(n)},n+'D')),external('TradingView',row.tradingViewUrl),external('Google Finance',row.googleFinanceUrl)),
+    const history=row.history.filter(r=>Number.isFinite(r.close)&&r.close>0);
+    const cutoff=Date.parse(history.at(-1)?.date)-(period-1)*86400000;
+    const rows=history.filter(r=>Date.parse(r.date)>=cutoff),values=rows.map(r=>r.close);
+    const lo=Math.min(...values),hi=Math.max(...values),enough=values.length>=2;
+    const move=enough?(values.at(-1)/values[0]-1)*100:null;
+    const pts=values.map((v,i)=>[i*320/(values.length-1||1),hi===lo?34:60-(v-lo)*52/(hi-lo)].join(',')).join(' ');
+    return h('section',{className:'index-tile'},h('div',{className:'index-title'},h('h3',null,row.name),
+      h('span',{className:enough?(move>=0?'positive':'negative'):'muted'},enough?(move>0?'+':'')+num(move)+'% in view':'Range return unavailable')),
+      h('strong',null,num(row.price)),enough?h('svg',{viewBox:'0 0 320 70',preserveAspectRatio:'none',role:'img','aria-label':row.name+' daily closes in index points'},h('polygon',{points:'0,70 '+pts+' 320,70'}),h('polyline',{points:pts})):h('small',null,'Waiting for two dated closes.'),
+      h('div',{className:'index-tools'},[5,30,90].map(n=>h('button',{key:n,'aria-pressed':period===n,'aria-label':n+' calendar days',onClick:()=>P(n)},n+'D')),external('TradingView',row.tradingViewUrl),external('Google Finance',row.googleFinanceUrl),tradingViewSignIn()),
       h('small',null,(rows[0]?.date||'—')+' – '+(rows.at(-1)?.date||'—')+' · '+row.delivery+' · ',external(row.source,row.url)));
   }
   function Indices(){
@@ -149,6 +154,9 @@ const Research=(()=>{
     const ctx=useContext(Session),s=ctx.status;
     const [filter,setFilter]=useState(''),[busy,B]=useState(false),[err,E]=useState(''),[preview,P]=useState(null);
     const indices=useResource('/api/research/indices',300000),opening=useResource('/api/research/opening',60000);
+    const archive=useResource('/api/research/editions',300000),[archiveDay,setArchiveDay]=useState('');
+    const past=(archive.data||[]).filter(entry=>entry.day!==s.day);
+    const saved=past.find(entry=>entry.day===archiveDay)||past[0];
     const d=opening.data,report=s.edition||(s.connected&&preview?.day===s.day&&preview.version===ctx.requestVersion.current?preview.report:null);
     const selected=d?.sections.find(g=>g.label===filter),isWaiting=s.retryAt>Date.now();
     async function run(){
@@ -172,6 +180,11 @@ const Research=(()=>{
         notice(err||s.error||ctx.error||opening.error),isWaiting&&h('p',null,'Next eligible attempt · '+at(s.retryAt)),
         h('div',{className:'tools'},button('Local AI status',ctx.open,'pill'),
           s.connected&&!s.edition&&button('Research now',run,'pill',{disabled:busy||s.busy||isWaiting}))),
+      past.length>0&&h('details',{className:'wire-detail'},h('summary',null,'Previous editions'),
+        h('label',null,'Edition date',h('select',{value:saved.day,onChange:e=>setArchiveDay(e.target.value)},
+          past.map(entry=>h('option',{value:entry.day,key:entry.day},entry.day)))),
+        saved.edition&&h(Answer,{report:saved.edition}),
+        saved.patternReport&&h(React.Fragment,null,h('h3',null,'08:00 breakout analysis'),h(Answer,{report:saved.patternReport}))),
       h(Wire.Stories,{key:selected?.label||'latest',items:selected?selected.items:ctx.news.data?.items,title:selected?selected.label+' · morning sources':'Latest market news',empty:ctx.news.error||(ctx.news.data?'No dated headlines available.':'Loading latest headlines…')}),
       selected&&button('Show latest news',()=>setFilter(''),'pill'));
   }
@@ -190,11 +203,11 @@ const Research=(()=>{
         h('small',null,d.risk.observations+' NAV observations · '+(d.risk.from||'—')+' to '+(d.risk.to||'—')),
         d.holdings.length>0&&h('details',null,h('summary',null,'Portfolio holdings · '+d.portfolioDate),table(['Holding','Weight'],d.holdings.map(r=>[r.name,num(r.weightPct)+'%'])))):
         h(React.Fragment,null,h('div',{className:'profile-metrics'},d.metrics.map((m,i)=>h('div',{key:i},h('small',null,m.label),h('strong',null,m.value==null?'—':typeof m.value==='number'?num(m.value):m.value,' ',m.unit)))),
-          d.financials.length>0&&h('details',null,h('summary',null,'Annual statements · ₹ crore'),table(['FY','Sales','Profit','OPM %','ROCE %','Tax','Dividend'],d.financials.map(r=>[r.year,...['sales','pat','opm','roce','tax','dividend'].map(k=>num(r[k]))])))),
+          d.financials.length>0&&h('details',null,h('summary',null,'Annual statements · ₹ crore'),table(['Period ending','Sales','Profit','OPM %','ROCE %','Tax','Dividend'],d.financials.map(r=>[r.period||'Mar '+r.year,...['sales','pat','opm','roce','tax','dividend'].map(k=>num(r[k]))])))),
       h('h3',null,'What the data suggests'),h('ul',null,(d.inferences||d.insights||[]).map((t,i)=>h('li',{key:i},t))),
       h('p',{className:'muted'},(d.gaps||[]).join(' · ')||d.coverageNote),
       h('div',{className:'source-links'},(d.sources||[]).map((x,i)=>h('span',{key:i},external(x.name||x.label,x.url))))):h(Pending,{value:v,label:'research profile'}),
-      !fund&&h('div',{className:'tools'},external('Chart on TradingView',linkTV(symbol)),external('View on Google Finance',linkGF(symbol)),external('Screener financials','https://www.screener.in/company/'+encodeURIComponent(symbol)+'/consolidated/')),
+      !fund&&h('div',{className:'tools'},external('Chart on TradingView',linkTV(symbol)),external('View on Google Finance',linkGF(symbol)),tradingViewSignIn(),external('Screener financials','https://www.screener.in/company/'+encodeURIComponent(symbol)+'/consolidated/')),
       h(Ask,{topic:fund?'fund':swing?'swing':'stock',symbol}));
   }
   function FundComparison({inspect}){
@@ -213,11 +226,11 @@ const Research=(()=>{
           if(!res.ok)throw Error(next.error||'The fund comparison could not be loaded.');
           if(abort.signal.aborted)return;
           setState(next);
-          if(next.busy)timer=setTimeout(()=>load(false),2500);
-        }catch(err){if(!abort.signal.aborted)setState(old=>({...old,error:err.message,busy:false}));}
+          timer=setTimeout(()=>load(false),next.busy?2500:60000);
+        }catch(err){if(!abort.signal.aborted){setState(old=>({...old,error:err.message,busy:false}));timer=setTimeout(()=>load(false),60000);}}
       }
       setState(old=>({...old,busy:true,error:''}));
-      load(true);
+      load(refresh>0);
       return ()=>{abort.abort();clearTimeout(timer);};
     },[refresh]);
     const {data,busy,error}=state;
@@ -292,7 +305,7 @@ const Research=(()=>{
       h('header',{className:'fund-lab-head'},h('div',null,h('h2',{id:'fund-research'},'Fund research'),
         h('p',null,'Screen active Direct Growth plans and compare up to three exact AMFI codes.')),
         button(busy?'Checking publications…':'Refresh comparison',()=>setRefresh(n=>n+1),'pill',{disabled:busy})),
-      data&&h('small',{className:'fund-market-date muted'},starter?'Bundled AMFI catalogue · '+data.asOf:'AMFI NAV as of '+data.asOf+' · Checked '+at(data.checkedAt)),
+      data&&h('small',{className:'fund-market-date muted'},starter?'Bundled AMFI catalogue · '+data.asOf:'Latest matched NAV '+data.asOf+' · Checked '+at(data.checkedAt)),
       notice(error||(busy?'Checking AMFI and scheme publications. Published results remain available during the check.':null)),
       data?.rateLimited&&notice('The scheme publisher rate-limited this refresh. Some evidence is unavailable.'),
       starter&&notice('Browse the bundled Direct Growth catalogue while the desk checks current publications. NAV dates, metrics and ranks appear after verification.'),
@@ -300,7 +313,7 @@ const Research=(()=>{
         highlights.length>0&&h('section',{'aria-labelledby':'fund-category-leaders'},h('h3',{id:'fund-category-leaders'},'Category leaders'),h('div',{className:'fund-highlights'},highlights.map(s=>{
           const lead=s.ranked[0];
           return h('article',{key:s.name,className:'fund-highlight','data-selected':group===s.name},
-            h('div',{className:'fund-highlight-top'},h('small',null,s.name),lead&&h('span',{className:'fund-highlight-rank'},'#1')),
+            h('div',{className:'fund-highlight-top'},h('small',null,s.name+(s.asOf?' · '+s.asOf:'')),lead&&h('span',{className:'fund-highlight-rank'},'#1')),
             h('strong',null,lead?.name||'No verified leader'),
             lead&&h('small',null,'3-year CAGR · '+(excess(lead)>0?'+':'')+metric(excess(lead),' pp')+' vs peers'),
             lead&&leagueBars(lead.metrics.return3y,lead.categoryReturn),
@@ -328,9 +341,78 @@ const Research=(()=>{
         visible.length>limit&&button('Show more · '+limit+' of '+visible.length,()=>setLimit(n=>n+40),'pill'),
         h('details',null,h('summary',null,'Screen rules and coverage'),
           h('p',null,'Open-ended active Direct Growth plans require AUM above ₹500 crore, more than five years since inception, expense ratio below 1%, Sortino above 0.01 (the numerical equivalent of 1%), alpha above 1%, and a 3-year return above the category average.'),
+          h('p',null,'Within each category the desk compares plans on the date with the most matched NAVs. The newer date wins a tie. A separate calendar date can apply to categories with weekend or holiday NAVs.'),
           h('p',null,'The first qualifying plan leads its category. Plans are ordered by 3-year CAGR, then by alpha, Sortino, lower expense ratio and AMFI code.'),
           !starter&&h('p',null,'Passive schemes are outside this ranking. AMFI listed '+num(Object.values(data.passive||{}).reduce((a,b)=>a+b,0),0)+' open-ended index or ETF entries across plan and option variants.'),
           h('div',{className:'source-links'},external('AMFI published NAVs','https://portal.amfiindia.com/spages/NAVAll.txt'),external('Groww mutual-fund directory','https://groww.in/mutual-funds')))));
+  }
+  function PassiveDisclosure({row,inspect,source}){
+    const details=useResource('/api/research/passive-funds/disclosure?code='+encodeURIComponent(row.code)),data=details.data;
+    const facts=data?.facts,turnover=row.liquidity,figures=row.figures;
+    const pct=value=>value==null?'Unavailable':num(value,4)+'%';
+    const value=(n,suffix='')=>n==null?'Unavailable':num(n,3)+suffix;
+    const aum=facts?.aumCr??figures?.aumCr,expense=facts?.expensePct??figures?.expensePct;
+    return h('article',{className:'passive-disclosure','aria-label':'Passive scheme disclosure'},
+      h('h3',null,row.name),h('p',{className:'muted'},'AMFI '+row.code+' · '+row.kind+(turnover?' · NSE '+turnover.ticker:'')+(row.navDate?' · NAV '+row.navDate:'')),
+      h('div',{className:'breakout-counts'},stat('Scheme AUM',value(aum,' crore')),stat('Total expense ratio',pct(expense)),
+        stat('1Y tracking error',pct(data?.trackingError?.value)),stat('1Y tracking difference',value(data?.trackingDifference?.periods.find(p=>p.label==='1Y')?.value,' pp'))),
+      !data&&h(Pending,{value:details,label:'AMFI tracking and plan expense disclosures'}),
+      h('ul',null,
+        h('li',null,'Benchmark · '+(data?.benchmark||facts?.benchmark||'Unavailable')),
+        h('li',null,'AUM date · '+(facts?.aumDate||figures?.aumDate||(aum!=null?'Not supplied by the publisher':'No verified value'))),
+        h('li',null,'Expense observation · '+(facts?.expenseDate||(expense!=null?'Publisher supplied no effective date':'No verified value'))),
+        h('li',null,'Tracking error · '+(data?.trackingError?.asOf||'No verified disclosure')),
+        h('li',null,'Tracking difference · '+(data?.trackingDifference?'AMFI reporting month '+data.trackingDifference.asOf.slice(0,7):'No verified disclosure')),
+        h('li',null,turnover?'NSE '+turnover.asOf+' · '+value(turnover.turnoverCr,' crore traded')+' · '+num(turnover.volume,0)+' units':row.kind==='ETF'?'NSE liquidity · No verified ISIN match in an available report':'Exchange liquidity · Not applicable to an unlisted index fund')),
+      data?.trackingDifference&&table(['Tracking difference period','Difference (percentage points)'],data.trackingDifference.periods.map(p=>[p.label,num(p.value,4)])),
+      h('div',{className:'source-links'},button('Open NAV profile',()=>inspect(row.code),'pill'),external('AMFI NAV publication',source),
+        external('AMFI tracking disclosures',data?.source||'https://www.amfiindia.com/otherdata/tracking-error'),
+        external('NSE session bhavcopy',turnover?.url),external('Plan figures',figures?.url),
+        ...(facts?.sources||[]).filter(r=>r.url!==figures?.url).map(r=>h('span',{key:r.url},external(r.name,r.url)))));
+  }
+  function PassiveFunds({inspect}){
+    const path='/api/research/passive-funds',resource=useResource(path,15000);
+    const [query,setQuery]=useState(''),[kind,setKind]=useState(''),[selected,setSelected]=useState(''),
+      [sort,setSort]=useState('name'),[limit,setLimit]=useState(32),[refreshing,setRefreshing]=useState(false),[error,setError]=useState('');
+    const report=resource.data,d=report?.data,items=d?.items||[];
+    const words=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const rows=items.filter(r=>(!kind||r.kind===kind)&&words.every(w=>[r.name,r.code,r.amc,r.liquidity?.ticker].join(' ').toLowerCase().includes(w)));
+    if(sort!=='name')rows.sort((a,b)=>{
+      const value=r=>sort==='turnover'?r.liquidity?.turnoverCr:sort==='aum'?r.figures?.aumCr:r.figures?.expensePct;
+      const left=value(a),right=value(b);
+      if(left==null||right==null)return Number(left==null)-Number(right==null);
+      return (left-right)*(sort==='expense'?1:-1);
+    });
+    const disclosure=items.find(r=>r.code===selected);
+    function choose(code){setSelected(code);requestAnimationFrame(()=>document.getElementById('passive-disclosure')?.focus());}
+    async function refresh(){
+      setRefreshing(true);setError('');
+      try{await api(path+'/refresh',{});resource.retry();}catch(err){setError(err.message);}
+      finally{setRefreshing(false);}
+    }
+    return h('section',{className:'card fund-lab','aria-labelledby':'passive-research'},
+      h('header',{className:'fund-lab-head'},h('div',null,h('h2',{id:'passive-research'},'Passive index funds and ETFs'),
+        h('p',null,'Find an AMFI plan or NSE ETF and open its dated cost, liquidity and tracking evidence.')),
+        button('Refresh passive data',refresh,'pill',{disabled:refreshing||report?.busy})),
+      notice(error||report?.error||(report?.busy?'Checking the latest AMFI and NSE publications.':null)),
+      !report&&h(Pending,{value:resource,label:'passive catalogue'}),
+      d&&h(React.Fragment,null,h('p',{className:'fund-market-date muted'},(d.starter?'Bundled AMFI catalogue':'Latest AMFI NAV publication')+' · '+d.asOf+(d.nseDate?' · Latest verified NSE session '+d.nseDate:'')),
+        h('div',{className:'fund-filters'},h('label',null,'Find passive schemes',h('input',{type:'search',value:query,placeholder:'Scheme, AMFI code, fund house or NSE ticker',onChange:e=>{setQuery(e.target.value);setLimit(32);}})),
+          h('label',null,'Instrument type',h('select',{value:kind,onChange:e=>{setKind(e.target.value);setLimit(32);}},['','Index fund','ETF'].map(type=>h('option',{key:type,value:type},type||'Index funds and ETFs')))),
+          h('label',null,'Sort passive schemes',h('select',{value:sort,onChange:e=>{setSort(e.target.value);setLimit(32);}},
+            [['name','Scheme name'],['turnover','NSE turnover · Highest first'],['aum','AUM · Highest first'],['expense','TER · Lowest first']].map(([key,label])=>h('option',{key,value:key},label))))),
+        h('p',{role:'status',className:'muted'},num(rows.length,0)+' matching AMFI plans · '+num(rows.filter(r=>r.figures?.expensePct!=null).length,0)+' with verified expense figures · '+num(rows.filter(r=>r.liquidity).length,0)+' matched to NSE traded value'),
+        disclosure&&h('section',{id:'passive-disclosure',tabIndex:-1},h(PassiveDisclosure,{key:selected,row:disclosure,inspect,source:d.source})),
+        rows.length?table(['Scheme','Type','AUM (₹ crore)','TER','NSE turnover (₹ crore)','NSE volume (units)','NSE session'],rows.slice(0,limit).map(r=>[
+          h('div',{className:'fund-scheme-cell'},button(r.name,()=>choose(r.code),'pill',{'aria-pressed':selected===r.code}),h('small',null,'AMFI '+r.code+(r.liquidity?' · '+r.liquidity.ticker:''))),r.kind,
+          num(r.figures?.aumCr),r.figures?.expensePct==null?'—':num(r.figures.expensePct,4)+'%',
+          r.kind==='ETF'?num(r.liquidity?.turnoverCr):'N/A',r.kind==='ETF'?num(r.liquidity?.volume,0):'N/A',r.kind==='ETF'?(r.liquidity?.asOf||'—'):'N/A'])):notice('No passive schemes match these filters.'),
+        rows.length>limit&&button('Show more · '+limit+' of '+rows.length,()=>setLimit(n=>n+32),'pill'),
+        h('details',null,h('summary',null,'Metric definitions and sources'),
+          h('p',null,'ETF liquidity is the exchange’s reported value and units traded in one dated NSE session. It measures observed trading activity. Bid–ask spreads and executable order size are unavailable. Unlisted index funds transact at NAV.'),
+          h('p',null,'Tracking error measures the variability of daily return differences over a rolling year. Tracking difference is the signed fund-versus-benchmark performance gap, in percentage points, published by AMFI. Open an exact AMFI scheme to check available periods and disclosures.'),
+          h('p',null,'Expense ratio is the total expense ratio for the exact plan. AUM is scheme size. Publisher and observation dates may differ across metrics.'),
+          h('div',{className:'source-links'},external('AMFI NAV publication',d.source),external('NSE official reports',d.nseSource||'https://www.nseindia.com/all-reports'),external('AMFI tracking disclosures','https://www.amfiindia.com/otherdata/tracking-error')))));
   }
   function Patterns({inspect}){
     const value=useResource('/api/research/patterns',30000),scan=value.data;
@@ -354,15 +436,25 @@ const Research=(()=>{
       status.patternReport&&h('details',null,h('summary',null,'Local AI breakout review and sources'),h(Answer,{report:status.patternReport})));
   }
   function Shortlist({inspect}){
-    const v=useResource('/api/research/shortlist',600000),d=v.data;
-    return card('Large-cap swing shortlist',d?h(React.Fragment,null,h('small',{className:'kicker'},'Up to 10 / '+d.asOf),
-      h('p',null,d.assessed+' assessed · '+d.eligible+' qualified. '+d.coverageNote),
-      d.items.length?table(['Rank','Company','Close ₹','20-session move','RSI','Setup'],d.items.map((r,i)=>[i+1,button(r.symbol,()=>inspect(r.symbol),'pill'),num(r.price),num(r.return20d)+'%',num(r.rsi),r.reason])):notice('No verified setup clears every filter in the available data.'),
-      h('details',null,h('summary',null,'Universe, evidence and selection rules'),h('p',null,'Classification '+d.classificationDate),h('ul',null,d.rules.map((t,i)=>h('li',{key:i},t))),external('Classification source',d.source))):h(Pending,{value:v,label:'large-cap quality and swing screens'}));
+    const v=useResource('/api/research/shortlist',60000),d=v.data;
+    if(!d)return card('Large-cap swing shortlist',h(Pending,{value:v,label:'large-cap quality and swing screens'}));
+    return card('Large-cap swing shortlist',
+      h('small',{className:'kicker'},d.fresh?'Verified NSE close · '+d.priceSession:'Checking the latest NSE close'),
+      h('p',null,d.universe+' large caps · '+d.fundamentalsPassed+' passed fundamentals · '+d.assessed+' assessed for trend · '+d.eligible+' qualified.'),
+      h('p',null,d.coverageNote),
+      d.items.length?table(['Rank','Company','Close ₹','20-session move','RSI','Setup'],d.items.map((r,i)=>[i+1,button(r.symbol,()=>inspect(r.symbol),'pill'),num(r.price),num(r.return20d)+'%',num(r.rsi),r.reason])):
+        d.fresh&&d.assessed>0?notice('No company with complete evidence cleared every swing rule.'):null,
+      h('details',null,h('summary',null,'Coverage, evidence and selection rules'),
+        h('p',null,'Expected session '+(d.expectedSession||'awaiting calendar')+' · Latest published close '+(d.priceSession||'awaiting archive')+
+          ' · Checked '+at(d.checkedAt)+' · AMFI classification '+d.classificationDate),
+        table(['Screen outcome','Companies'],Object.entries(d.stages||{})),
+        h('ul',null,d.rules.map((t,i)=>h('li',{key:i},t))),
+        h('div',{className:'tools'},external('AMFI classification',d.source),external('NSE trading calendar',d.calendarSource),external('NSE daily close',d.archiveSource))),
+      h('div',{className:'tools'},button('Refresh shortlist',v.retry,'pill'),d.refreshing&&h('small',null,'Updating source coverage in the background.')),notice(v.error));
   }
   function OptionsResearch(){
     const [symbol,setSymbol]=useState('TCS'),[query,setQuery]=useState('TCS');
-    return card('Contract research',h(InstrumentPicker,{label:'Underlying NSE symbol',value:query,onChange:setQuery,onPick:r=>{setQuery(r.code);setSymbol(r.code);}}),external('Open underlying on TradingView',linkTV(symbol)),h(Ask,{key:symbol,topic:'options',symbol}));
+    return card('Contract research',h(InstrumentPicker,{label:'Underlying NSE symbol',value:query,onChange:setQuery,onPick:r=>{setQuery(r.code);setSymbol(r.code);}}),external('Open underlying on TradingView',linkTV(symbol)),external('Google Finance',linkGF(symbol)),tradingViewSignIn(),h(Ask,{key:symbol,topic:'options',symbol}));
   }
-  return {useSession:()=>useContext(Session),Provider,RailBrief,Morning,Profile,Shortlist,Patterns,Indices,OptionsResearch,FundComparison,ChartReview,Answer};
+  return {useSession:()=>useContext(Session),Provider,RailBrief,Morning,Profile,Shortlist,Patterns,Indices,OptionsResearch,FundComparison,PassiveFunds,ChartReview,Answer};
 })();

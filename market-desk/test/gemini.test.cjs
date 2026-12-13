@@ -142,9 +142,27 @@ test('AI chart computes the selected closes and anchors, and macro sends only ex
   assert.equal(evidence.rSquared,1);
   assert.equal(evidence.slopeInrPerSession,1);
   assert.deepEqual(evidence.highlight.map(r=>r.close),[105,123]);
+  assert.deepEqual(evidence.drawnTrend,{from:'2026-11-06',to:'2026-11-24',sessionsBetween:18,slopeInrPerSession:1});
   await sessions.reviewChart('s',()=>chartEvidence(selected,quote));
   await sessions.reviewMacro('s',()=>({asOf:'2026-11-30',drivers:[{name:'Crude oil',headlines:[{title:'Public Brent headline'}]}],entries:[{symbol:'PRIVATE'}]}));
   assert.match(calls[0][1],/"lastDate":"2026-11-24"/);
   assert.match(calls[1][1],/Public Brent headline/);
   assert.doesNotMatch(calls[1][1],/PRIVATE|local-user|TCS/);
+});
+
+test('Private decision review uses only a local session and returns approved symbols in queue order',async()=>{
+  const calls=[];
+  const sessions=createResearchSessions({now:()=>day,verify:async()=>true,choose:async()=> 'remote-fixture',
+    generate:async(s,prompt,context)=>{
+      calls.push([prompt,context]);
+      return {blocks:[{text:'TCS | Review the next filing.',citations:[]},{text:'INFY | Check volume.',citations:[]},
+        {text:'UNVERIFIED | Ignore.',citations:[]}]};
+    }});
+  await sessions.connect('remote',{username:'one',expires:day+86400000},'fixture-only-not-a-real-key',false);
+  await assert.rejects(sessions.reviewDecisions('remote',{prompt:'PRIVATE',sources:[],scope:['INFY']}),{status:503});
+  assert.equal(calls.length,0);
+  sessions.localSession('local',{username:'one',expires:day+86400000},'local-fixture');
+  const result=await sessions.reviewDecisions('local',{prompt:'Public facts and holding flag',sources:[],scope:['INFY','TCS']});
+  assert.deepEqual(result.blocks.map(block=>block.text.split(' ')[0]),['INFY','TCS']);
+  await assert.rejects(sessions.reviewDecisions('local',{prompt:'Other scope',scope:['OTHER'],sources:[]}),{status:502});
 });

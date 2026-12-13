@@ -3,10 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const {EventEmitter}=require('node:events');
 const {test} = require('node:test');
 const {main} = require('./release.cjs');
-const {configuration, retryDelay, health} = require('./startup.cjs');
+const {configuration, retryDelay, health, eligibleUpdate, requestUpdate} = require('./startup.cjs');
 const {outcome, resetTime, sessionState} = require('./recovery.cjs');
+const {create,restore}=require('./backup.cjs');
+const {acquire}=require('../market-desk/desk-lock.cjs');
+const {smoke}=require('./model-smoke.cjs');
 
 test('Release check selects the configured database and exits before launching a gateway', () => {
   let selection;
@@ -16,6 +20,66 @@ test('Release check selects the configured database and exits before launching a
   }, launch() { assert.fail('Check should not start the live gateway.'); }, log() {}});
   assert.equal(selection.mode, 'mongo');
   assert.equal(selection.rollback, false);
+});
+
+test('Managed update waits for proof of idle, ignores other gateways, and cancels a missing ACK',async()=>{
+  class Child extends EventEmitter {
+    connected=true;
+    messages=[];
+    send(message,done){this.messages.push(message);done();}
+  }
+  const child=new Child(),check={healthy:true,running:{pid:1001},revision:'old'};
+  assert.equal(eligibleUpdate(child,2002,check,'new'),false);
+  assert.equal(eligibleUpdate(child,1001,check,'old'),false);
+  assert.equal(eligibleUpdate(child,1001,null,'new'),false);
+  assert.equal(eligibleUpdate(child,1001,check,'new'),true);
+  const busy=requestUpdate(child,101);
+  child.emit('message',{type:'update-readiness',id:101,ready:false});
+  assert.equal(await busy,false);
+  assert.deepEqual(child.messages.at(-1),{type:'cancel-update',id:101});
+  const timeout=requestUpdate(child,102,10);
+  child.emit('message',{type:'update-readiness',id:101,ready:true});
+  assert.equal(await timeout,false);
+  assert.deepEqual(child.messages.at(-1),{type:'cancel-update',id:102});
+  const idle=requestUpdate(child,103);
+  child.emit('message',{type:'update-readiness',id:103,ready:true});
+  assert.equal(await idle,true);
+  assert.deepEqual(child.messages.at(-1),{type:'prepare-update',id:103});
+});
+
+test('Local inference smoke detects the native runner failure after model installation',async()=>{
+  await assert.rejects(smoke('parallax-research',{request:async()=>({ok:false,json:async()=>({error:'runner process has terminated'})})}),/runner process has terminated/);
+  await assert.rejects(smoke('parallax-research',{request:async()=>({ok:true,json:async()=>({done:true,message:{content:''}})})}),/generated text/);
+  await smoke('parallax-research',{request:async(url,options)=>{
+    assert.equal(url,'http://127.0.0.1:11434/api/chat');
+    assert.equal(JSON.parse(options.body).model,'parallax-research');
+    assert.ok(options.signal);
+    return {ok:true,json:async()=>({done:true,message:{content:'OK'}})};
+  }});
+});
+
+test('Backup requires a stopped Desk, checks integrity and restores only to a fresh path',async t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'desk-backup-test-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true,maxRetries:3,retryDelay:100}));
+  const source=path.join(temp,'source'),backup=path.join(temp,'backup'),restored=path.join(temp,'restored');
+  fs.mkdirSync(path.join(source,'sqlite'),{recursive:true});
+  fs.writeFileSync(path.join(source,'settings.json'),'{}');
+  fs.writeFileSync(path.join(source,'sqlite','notebook.sqlite'),'fixture');
+  fs.writeFileSync(path.join(source,'running.json'),'{}');
+  const release=acquire(source);
+  try{
+    assert.equal(acquire(source),null);
+    await assert.rejects(create(source,backup),/Stop the Desk/);
+  }finally{release();}
+  await create(source,backup);
+  assert.equal(fs.existsSync(path.join(backup,'running.json')),false);
+  assert.equal(fs.existsSync(path.join(backup,'desk.lock')),false);
+  assert.equal(restore(backup,restored),restored);
+  assert.equal(fs.readFileSync(path.join(restored,'sqlite','notebook.sqlite'),'utf8'),'fixture');
+  assert.throws(()=>restore(backup,restored),{code:'EEXIST'});
+  fs.writeFileSync(path.join(backup,'sqlite','notebook.sqlite'),'wrong');
+  assert.throws(()=>restore(backup,path.join(temp,'tampered')),/integrity/);
+  assert.equal(fs.existsSync(path.join(temp,'tampered')),false);
 });
 
 test('Startup preserves an existing database and port and caps server retry delays', async () => {

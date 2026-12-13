@@ -1,9 +1,10 @@
 {
-  "version": "1.6.0",
+  "version": "1.7.0",
   "highlights": [
-    "Fund Research opens with category leaders, sortable metrics, exact AMFI scheme details and side-by-side comparison.",
-    "AI Desk ranks holdings and watchlist entries on your device. The local Qwen model explains charts and prepares the public morning brief without an API key.",
-    "The 08:00 IST NSE scan checks range, inside-day and narrow-range breakouts. Equity charts support RSI, regression and a two-point trendline.",
-    "The login supervisor starts and recovers the desk, and stages tested GitHub updates. The macOS installer sets up a fresh Mac."
+    "Compare index funds and ETFs with published tracking data. Active fund rankings refresh in the background.",
+    "Review ranked holdings with Local AI. Chart analysis uses the selected dates and drawn trendline.",
+    "Reopen earlier editions of Morning Wire and see large-cap shortlist coverage by screening stage.",
+    "Load NSE monthly stock-option contracts into the covered-call and cash-secured-put calculator.",
+    "Managed launches can apply a verified update while idle. Local model setup tests inference, and private backups can be verified before restore."
   ]
 }

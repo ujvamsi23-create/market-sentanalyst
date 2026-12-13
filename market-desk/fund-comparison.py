@@ -6,6 +6,7 @@ import math
 import re
 import sys
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone, timedelta
 from pathlib import Path
@@ -38,7 +39,7 @@ def group_for(category):
     return "ELSS" if group.startswith("ELSS") else group
 
 
-def pages():
+def pages(active_only=True):
     items = {}
     page = 0
     size = 500
@@ -48,7 +49,7 @@ def pages():
         data = response.json()
         rows = data["content"]
         for row in rows:
-            if row.get("plan_type")=="Direct" and row.get("scheme_type")=="Growth":
+            if not active_only or (row.get("plan_type")=="Direct" and row.get("scheme_type")=="Growth"):
                 items[str(row["scheme_code"])] = row
         page += 1
         if page * size >= int(data["total_results"]):
@@ -113,6 +114,14 @@ def detail(record, cache, stop):
 SCRIPT_ONLY = SoupStrainer("script",id="__NEXT_DATA__")
 
 
+def comparison_date(rows):
+    """Use the largest matched date cohort, preferring the newer date for ties."""
+    cohorts = Counter(row["navDate"] for row in rows if row["metrics"]["return3y"] is not None)
+    if not cohorts:
+        return None
+    return max(cohorts, key=lambda day: (cohorts[day], day))
+
+
 def compare(root):
     root.mkdir(parents=True,exist_ok=True)
     directory = root/"fund-comparison-directory.json.gz"
@@ -133,8 +142,8 @@ def compare(root):
         if not group or not re.search(r"\bdirect\b",plan or name,re.I) or not re.search(r"\bgrowth\b",option or name,re.I):
             continue
         info=snapshot.get(code,{})
-        # Both publications must identify the current NAV before their figures can be combined.
-        fresh=0 <= (today-date.fromisoformat(nav_date)).days <= 7 and nav_date==master["asOf"]
+        # Some liquid funds publish weekend NAVs. Each category has its own comparable date cohort.
+        fresh=0 <= (today-date.fromisoformat(nav_date)).days <= 7
         slug=info.get("search_id","")
         listed_nav=numeric(info.get("nav"))
         official_nav=numeric(nav)
@@ -150,8 +159,14 @@ def compare(root):
     except (ValueError,OSError,EOFError):
         cache={}
     tasks=[]
+    dates={}
     for group in sorted(groups,key=lambda g:(PRIORITY.index(g) if g in PRIORITY else 3,g)):
         rows=groups[group]
+        selected=comparison_date(rows)
+        dates[group]=selected
+        for row in rows:
+            if row["navDate"]!=selected:
+                row["metrics"]={key:None for key in row["metrics"]}
         values=[r["metrics"]["return3y"] for r in rows if r["metrics"]["return3y"] is not None]
         average=sum(values)/len(values) if values else None
         for row in rows:
@@ -175,12 +190,12 @@ def compare(root):
             row.pop("slug")
         passed=sorted((r for r in rows if r["status"]=="qualified"),key=lambda r:(-r["metrics"]["return3y"],-r["metrics"]["alpha"],-r["metrics"]["sortino"],r["metrics"]["ter"],r["code"]))
         rest=sorted((r for r in rows if r["status"]!="qualified"),key=lambda r:r["name"])
-        segments.append({"name":group,"total":len(rows),"covered":sum(r["metrics"]["return3y"] is not None for r in rows),
+        segments.append({"name":group,"asOf":dates[group],"total":len(rows),"covered":sum(r["metrics"]["return3y"] is not None for r in rows),
                          "unknown":sum(r["status"]=="unverified" for r in rows),"average":rows[0]["categoryReturn"],
                          "ranked":passed,"others":rest})
     if not segments or not any(s["covered"] for s in segments):
         raise ValueError("No current matched return data")
-    public.save(root/"fund-comparison.json.gz",{"asOf":master["asOf"],"checkedAt":datetime.now(timezone.utc).isoformat(),
+    public.save(root/"fund-comparison.json.gz",{"asOf":max(day for day in dates.values() if day),"checkedAt":datetime.now(timezone.utc).isoformat(),
                 "universe":len(master["rows"]),"passive":passive,"segments":segments,"rateLimited":stop.is_set()})
 
 

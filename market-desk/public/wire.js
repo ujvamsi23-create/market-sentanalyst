@@ -17,18 +17,23 @@ const Wire=(()=>{
   function Benchmarks({resource}){
     const [period,setPeriod]=useState(20),rows=resource.data?.indices||[];
     const maps=rows.map(r=>new Map(r.history.filter(p=>Number.isFinite(p.close)&&p.close>0).map(p=>[p.date,p.close])));
-    const dates=maps[0]?[...maps[0].keys()].filter(d=>maps.every(m=>m.has(d))).sort().slice(-period):[];
+    const dates=maps.length===2?[...maps[0].keys()].filter(d=>maps.every(m=>m.has(d))).sort().slice(-period):[];
     const series=maps.map(m=>dates.map(d=>(m.get(d)/m.get(dates[0])-1)*100));
     const top=Math.max(.1,...series.flat()),bottom=Math.min(-.1,...series.flat());
     const x=i=>48+i*500/Math.max(1,dates.length-1),y=v=>16+92*(top-v)/(top-bottom);
     return h('section',{className:'wire-panel benchmark'},panelTitle('NSE / DAILY CLOSES','Benchmark pulse',
-      h('div',{className:'wire-period','aria-label':'Chart period in trading sessions'},[5,20,60].map(n=>h('button',{key:n,'aria-pressed':n===period,onClick:()=>setPeriod(n)},n+'D')))),
-      h('div',{className:'quote-strip'},rows.map((r,i)=>h('div',{key:r.symbol},h('small',null,h('i',{style:{background:colors[i]}}),r.name),h('b',null,r.price.toLocaleString('en-IN',{maximumFractionDigits:2})),h('span',{className:r.changePct>=0?'positive':'negative'},signed(r.changePct))))),
+      h('div',{className:'wire-period','aria-label':'Chart period in trading sessions'},[5,20,60].map(n=>h('button',{key:n,'aria-pressed':n===period,onClick:()=>setPeriod(n)},n+' sessions')))),
+      h('div',{className:'quote-strip'},rows.map((r,i)=>{
+        const move=dates.length>=2?series[i].at(-1):null;
+        return h('div',{key:r.symbol},h('small',null,h('i',{style:{background:colors[i]}}),r.name+' · '+day(r.asOf)),
+          h('b',null,r.price.toLocaleString('en-IN',{maximumFractionDigits:2})),
+          h('span',{className:move==null?'muted':move>=0?'positive':'negative'},move==null?'Awaiting shared closes':signed(move)+' in view'));
+      })),
       dates.length>=2?h(React.Fragment,null,h('svg',{viewBox:'0 0 560 136',role:'img','aria-label':'Percentage change from '+day(dates[0])+' to '+day(dates.at(-1))+'. '+rows.map((r,i)=>r.name+' '+signed(series[i].at(-1))).join(', ')},
         [top,0,bottom].map((v,i)=>h('g',{key:i},h('line',{x1:48,x2:548,y1:y(v),y2:y(v),stroke:i===1?'#536476':'#314254',strokeDasharray:i===1?'5 4':'2 6'}),h('text',{x:1,y:y(v)+4},v.toFixed(1)+'%'))),
         series.map((s,i)=>h('g',{key:i},h('polyline',{points:s.map((p,j)=>x(j)+','+y(p)).join(' '),fill:'none',stroke:colors[i],strokeWidth:2.8,strokeLinejoin:'round'}),h('circle',{cx:x(s.length-1),cy:y(s.at(-1)),r:4,fill:colors[i]}))),
         h('text',{x:48,y:130},day(dates[0])),h('text',{x:548,y:130,textAnchor:'end'},day(dates.at(-1)))),
-        h('details',{className:'wire-foot'},h('summary',null,'Relative return · '+dates.length+' shared sessions'),rows.map(r=>h('p',{key:r.symbol},r.name+' · '+r.asOf+' · '+r.delivery+' · ',link('Source',r.url),' / ',link('TradingView',r.tradingViewUrl),' / ',link('Google Finance',r.googleFinanceUrl)))))
+        h('details',{className:'wire-foot'},h('summary',null,'Relative return · '+dates.length+' shared sessions'),rows.map(r=>h('p',{key:r.symbol},r.name+' · '+r.asOf+' · '+r.delivery+' · ',link('Source',r.url),' / ',link('TradingView',r.tradingViewUrl),' / ',link('Google Finance',r.googleFinanceUrl))),link('Sign in to TradingView','https://www.tradingview.com/accounts/signin/')))
         :h('p',{role:'status'},resource.error||(!resource.data?'Loading index histories…':'Insufficient shared closes for this period.')));
   }
   function Coverage({data,choose,active}){

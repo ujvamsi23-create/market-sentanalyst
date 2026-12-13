@@ -71,4 +71,9 @@ if ($model -eq 'qwen3.5:4b') {
     & $ollama show parallax-research
     if ($LASTEXITCODE -ne 0) { throw 'Ollama did not confirm the parallax-research preset.' }
 }
-Write-Output "$model is installed at http://127.0.0.1:11434."
+$target = if ($model -eq 'qwen3.5:4b') { 'parallax-research' } else { $model }
+$node = Get-Command 'node.exe' -CommandType Application -ErrorAction SilentlyContinue
+if (!$node) { throw 'Node.js 22 or newer is required to verify the native Ollama runner.' }
+& $node.Source (Join-Path $PSScriptRoot 'model-smoke.cjs') $target
+if ($LASTEXITCODE -ne 0) { throw 'The files are installed, but the native runner did not pass inference.' }
+Write-Output "$target passed local inference at http://127.0.0.1:11434."

@@ -83,4 +83,11 @@ if [[ "$model" == qwen3.5:4b ]]; then
   ollama create parallax-research -f "$script_dir/Parallax.Modelfile"
   ollama show parallax-research
 fi
-printf '%s is installed at http://127.0.0.1:11434.\n' "$model"
+target="$model"
+if [[ "$model" == qwen3.5:4b ]]; then target=parallax-research; fi
+if ! command -v node >/dev/null; then export PATH="$(brew --prefix node@22)/bin:$PATH"; fi
+if ! command -v node >/dev/null; then
+  echo 'Node.js 22 or newer is required to verify the native Ollama runner.' >&2
+  exit 1
+fi
+node "$script_dir/model-smoke.cjs" "$target"

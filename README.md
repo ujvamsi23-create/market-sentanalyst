@@ -77,11 +77,11 @@ If Docker is unavailable, install MongoDB Community Server locally and run `node
 | --- | --- |
 | Equity tape | Enter an NSE ticker or choose a shortcut. Inspect the quote, select a chart period and move the date slider to see a closing price. |
 | Signal lab | Inspect the Growth Vector score grid, compare Trend Orbit regressions, or rank companies in the universe screen. |
-| Fund explorer | Screen schemes by category, compare qualifying plans, and inspect the financial figures and published NAV history for an AMFI code. |
+| Fund explorer | Screen active schemes by category, compare plans, and review passive index funds and ETFs with their own tracking and liquidity figures. |
 | Swing desk | Review the price history, simple moving averages and RSI. Enter your capital, entry and stop to calculate a position size. |
-| Payoff studio | Enter premiums, strikes and lot size. Explore the expiry payoff graph, break-even prices and scenario table. |
+| Payoff studio | Load an NSE-published monthly stock option into the covered call or cash-secured put calculator, then explore expiry outcomes. |
 | Watchlist | Save equities and funds to your private account. The list is encrypted on this device and survives sign-out and restarts. |
-| AI Desk | Review holdings and watchlist entries in priority order. Inspect the evidence, risks and macro developments that could change the assessment. |
+| AI Desk | Review holdings and watchlist entries in priority order. Request an on-device synthesis of the leading entries, their evidence, exposure and risks. |
 | Field notes and System console | Save research, choose a home section, inspect sign-ins or revoke sessions. |
 
 Price and NAV charts use dated provider observations. Each instrument identifies the source and whether it came from an online response, cache or saved snapshot. Equity data can be delayed. NAVs are published daily. The options graph uses the positions and premiums you enter.
@@ -90,9 +90,9 @@ Price and NAV charts use dated provider observations. Each instrument identifies
 
 Parallax uses Qwen3.5 4B with Ollama for on-device inference. Setup downloads the model once. The model uses dated evidence already gathered by the desk and runs without an API key or per-token charges. Local AI can refine instrument matches and explain stock charts, fund figures and public macro news. Watchlists and holdings stay on this computer. [Local model setup](tools/OPERATIONS.md#local-ai) · [Model card](https://huggingface.co/Qwen/Qwen3.5-4B)
 
-Morning Wire collects public headlines and runs its NSE breakout scan at 08:00 IST. The local model prepares the 08:30 edition from material available at its cutoff. A later start catches up. Charts, news and the rules-based decision queue remain usable when the model is unavailable. The stock chart includes SMA, Wilder RSI, regression and a two-point trendline.
+Morning Wire collects public headlines and runs its NSE breakout scan at 08:00 IST. The local model prepares the 08:30 edition from material available at its cutoff. A later start catches up. The last 14 days with saved public reports can be reviewed after a restart. Charts, news and the rules-based decision queue remain usable when the model is unavailable. The stock chart includes SMA, Wilder RSI, regression and a two-point trendline. The chart review uses the selected period and drawn line.
 
-Fund Research ranks active Direct Growth plans, shows data coverage, and rechecks publications when opened. Screen by category, fund house, fees, assets or return and compare up to three AMFI plans. The screen interprets the supplied Sortino threshold of 1% as a ratio of 0.01. Fees, assets, portfolio disclosures and NAV may use different dates.
+Fund Research ranks active Direct Growth plans, shows data coverage, and refreshes publications in the background. Screen by category, fund house, fees, assets or return and compare up to three AMFI plans. The screen interprets the supplied Sortino threshold of 1% as a ratio of 0.01. The passive view shows published tracking error and difference where reported, and separates ETF exchange liquidity from index-fund NAVs. Fees, assets, portfolio disclosures and NAV may use different dates.
 
 Stock profiles show dated financial statements and quality checks. The swing screen applies the AMFI large-cap classification and ranks up to ten qualifying nonfinancial companies using fundamental and price-history gates. Exchange holidays or incomplete data can reduce coverage. The fund explorer shows dated NAV performance and risk, with disclosed holdings and fees where available. **Payoff studio** includes monthly share-covered calls and cash-secured puts. Open **More tools → Scenario calculator** to compare investments and amortizing loans.
 
@@ -100,7 +100,7 @@ Stock profiles show dated financial statements and quality checks. The swing scr
 
 Use **Start-Desk.cmd** or `node tools/release.cjs` for each launch. The launcher checks the clone's `origin/main`, prepares a release on that computer and runs it on the next start. Open **System console** to see the running version and commit. The version button in the header shows the running commit and release highlights. The desk checks the configured origin’s main branch about every five minutes while signed in. When an update is available, select the notice for its highlights and restart using the same launch command to install it. Your current session continues until you stop the server.
 
-The login supervisor also checks for updates after ten healthy minutes and about every thirty minutes thereafter. It stages a tested update for the next managed start. The header shows the available version and highlights during an active session.
+The login supervisor checks for updates after ten healthy minutes and about every thirty minutes thereafter. A managed desk can apply a tested update after five minutes without signed-in activity and once its background work has finished. The header shows the available version and highlights during an active session. A direct launch applies its update on the next launch.
 
 1. **Protect local work and history.** The launcher checks the Git ancestry and tracked edits, and keeps the current release when the fetch fails, the remote rewinds or the source checkout has edits.
 2. **Test before activation.** A candidate runs in a separate Git worktree. The release check verifies dependency installation and runs the scorer and service tests with temporary accounts and databases. A failed check preserves the last tested release.

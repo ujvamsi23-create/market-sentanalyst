@@ -32,6 +32,7 @@ def directory(path):
     response.raise_for_status()
     category = amc = structure = ""
     rows = {}
+    isins = {}
     dates = []
     for raw in response.content.decode("utf-8-sig", "replace").splitlines():
         line = raw.strip()
@@ -52,10 +53,11 @@ def directory(path):
         except ValueError:
             continue
         rows[fields[0]] = [fields[0], " ".join(s for s in fields[3:-2] if s), amc, category, fields[4] if len(fields)>=8 else "", fields[5] if len(fields)>=8 else "", as_of, fields[-2], structure]
+        isins[fields[0]] = [s for s in fields[1:3] if len(s) == 12 and s.startswith("INF") and s.isalnum()]
         dates.append(as_of)
     if len(rows) < 1000:
         raise ValueError("Incomplete AMFI directory")
-    save(path, {"source": url, "asOf": max(dates), "rows": list(rows.values())})
+    save(path, {"source": url, "asOf": max(dates), "rows": list(rows.values()), "isins": isins})
 
 
 def equities(path):

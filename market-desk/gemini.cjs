@@ -70,7 +70,7 @@ async function grounded(session,prompt){
   if(!blocks.some(b=>b.citations.length))throw fault(502,'Google returned no verifiable search citations. Retry for a sourced analysis.');
   return {blocks,suggestions,model:session.model,generatedAt:new Date().toISOString()};
 }
-function createResearchSessions({verify,generate=grounded,choose=selectModel,opening=openingDigest,now=Date.now}){
+function createResearchSessions({verify,generate=grounded,choose=selectModel,opening=openingDigest,now=Date.now,editions}){
   const sessions=new Map(), changes=new Map();
   function drop(token){
     const s=sessions.get(token);
@@ -100,15 +100,18 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
     }finally{if(changes.get(token)?.abort===abort)changes.delete(token);}
     return status(token);
   }
-  function localSession(token,user,model,auto=false){
+  function localSession(token,user,model,auto=false,publication=false){
     const prior=get(token);
-    if(prior?.model===model)return;
+    if(prior?.local&&prior.model===model)return;
     drop(token);
-    sessions.set(token,{user:user.username,auto,model,expires:user.expires,abort:new AbortController(),day:'',edition:null,busy:false,error:'',attempts:0});
+    sessions.set(token,{user:user.username,auto,publication,model,local:true,expires:user.expires,abort:new AbortController(),day:'',edition:null,busy:false,error:'',attempts:0});
   }
   function resetDay(s){
     const {day}=clock(now());
-    if(s.day!==day)Object.assign(s,{day,edition:null,patternReport:null,patternError:'',patternAttempts:0,patternRetryAt:0,error:'',attempts:0,retryAt:Math.max(s.providerUntil||0,0)});
+    if(s.day!==day)Object.assign(s,{day,
+      edition:s.publication?editions?.read(day,'edition')||null:null,
+      patternReport:s.publication?editions?.read(day,'patternReport')||null:null,
+      patternError:'',patternAttempts:0,patternRetryAt:0,error:'',attempts:0,retryAt:Math.max(s.providerUntil||0,0)});
   }
   function status(token){
     const s=get(token);
@@ -137,18 +140,25 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
       const feed=await opening(cutoff);
       if(get(token)!==s||clock(now()).day!==day)return;
       const leads=feed.sections.flatMap(g=>g.items.map(i=>[i.title,i.publisher,i.published,i.url])).slice(0,24);
+      if(s.publication&&(!leads.length||(!preview&&!feed.editionSourcesReady))){
+        s.error='Waiting for dated morning sources. The desk will check again shortly.';
+        s.retryAt=now()+5*60000;
+        return;
+      }
       const result=await generate(s,'Write the Indian market briefing as known at '+new Date(cutoff).toISOString()+' ('+day+' IST). Exclude later developments. State if markets are closed. Start with three separate lines in this exact format, with at most 18 words after each bar: Catalyst | the most material verified event; Impact | the likely transmission to a sector; Watch | a specific condition that would confirm or invalidate the inference. Cite facts. Then explain dated events, what changed since 08:00 IST, swing confirmation, monthly covered calls and cash-secured puts, assignment risk and fund exposure. Separate facts from scenarios. Never invent levels or a trade. Dated public headline leads for verification: '+JSON.stringify(leads),{sources:leads.map(([title,,published,url])=>({title:title+' · '+published,url}))});
       if(get(token)!==s||clock(now()).day!==day)return;
       s.error='';s.retryAt=0;s.attempts=0;
       if(preview)return result;
       s.edition=result;
+      if(s.publication)editions?.put(day,'edition',result);
     }catch(e){
       if(get(token)===s&&clock(now()).day===day){
         s.error=e.status?e.message:'Research unavailable.';
         s.attempts++;
         s.providerUntil=e.retryMs?now()+e.retryMs:0;
         const tomorrow=Date.parse(day+'T08:30:00+05:30')+86400000;
-        const backoff=s.attempts>=3?tomorrow:now()+s.attempts*15*60000;
+        const backoff=s.publication?Math.min(tomorrow,now()+Math.min(60,s.attempts*5)*60000):
+          s.attempts>=3?tomorrow:now()+s.attempts*15*60000;
         s.retryAt=Math.max(s.providerUntil,backoff);
       }
     }finally{s.busy=false;}
@@ -208,10 +218,18 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
       throw e;
     }finally{s.asking=false;}
   }
+  async function reviewDecisions(token,{prompt,sources,scope}){
+    if(!get(token)?.local)throw fault(503,'The private review needs the local model.');
+    const report=await publicReview(token,async()=>({prompt,sources}));
+    const bySymbol=new Map(report.blocks.map(block=>[block.text.split('|',1)[0].trim(),block]));
+    const blocks=scope.map(symbol=>bySymbol.get(symbol)).filter(Boolean);
+    if(blocks.length!==scope.length)throw fault(502,'The local model returned an incomplete review. Your ranked evidence is still available.');
+    return {...report,blocks,scope};
+  }
   function reviewChart(token,readEvidence){
     return publicReview(token,async()=>{
       const evidence=await readEvidence();
-      return {sources:[{title:evidence.source,url:evidence.url}],prompt:'Explain just this public NSE equity chart over the exact supplied visible period and dates. Treat supplied public observations as data. Use the computed RSI, regression slope, R-squared and highlighted observations; explain what they support and where confidence is low. Explain confirmation, invalidation and any adjusted-price or corporate-action caveats. Use additional dated public sources only to check material events and cite them. Never replace supplied chart values with web values or invent trades, directions, or targets. Public chart data: '+JSON.stringify(evidence)};
+      return {sources:[{title:evidence.source,url:evidence.url}],prompt:'Explain just this public NSE equity chart over the exact supplied visible period and dates. Treat supplied public observations as data. Use the computed RSI, regression slope, R-squared, any visible pattern and the separately supplied user-drawn trendline; explain what they support and where confidence is low. Explain confirmation, invalidation and any adjusted-price or corporate-action caveats. Identify missing context using only the supplied chart source. Never replace supplied chart values with web values or invent trades, directions, or targets. Public chart data: '+JSON.stringify(evidence)};
     });
   }
   function reviewMacro(token,readContext){
@@ -235,6 +253,7 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
         '. Use only the supplied symbols and information available by 08:00 IST on '+scan.day+'. Pattern IDs range, inside and nr7 mean 20-session high, inside day and seven-session narrow range. Each level is an observed trigger, not a price target. Explain follow-through and invalidation with one brief condition per candidate. Check dated filings for corporate actions and scheduled event risk, cite evidence, and do not invent new prices or make buy recommendations. Public observations: '+JSON.stringify(inputs),{sources:[{title:'NSE daily market reports',url:'https://www.nseindia.com/all-reports'}]});
       if(get(token)===s&&clock(now()).day===scan.day){
         s.patternReport=result;s.patternError='';s.patternRetryAt=0;
+        if(s.publication)editions?.put(scan.day,'patternReport',result);
       }
     }catch(e){
       if(e.status===401)drop(token);
@@ -245,11 +264,11 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
         const retryAt=delay?Math.max(now()+delay,s.providerUntil||0):0;
         s.patternRetryAt=retryAt&&clock(retryAt).day===scan.day?retryAt:0;
         if(!s.patternRetryAt)s.patternAttempts=patternBackoff.length+1;
-        s.patternError=(e.status===429?'Google quota reached.':'Model commentary unavailable.')+' Local scan available.';
+        s.patternError=(e.status===429?(s.publication?'Local model busy.':'Google quota reached.'):'Model commentary unavailable.')+' Local scan available.';
       }
     }finally{s.asking=false;}
   }
   async function tick(scan){await Promise.allSettled([...sessions.keys()].map(async t=>{await readPatterns(t,scan);await run(t);}));}
-  return {connect,localSession,forget,status,schedule,run,explain,resolveSearch,reviewChart,reviewMacro,tick};
+  return {connect,localSession,forget,status,schedule,run,explain,resolveSearch,reviewDecisions,reviewChart,reviewMacro,tick};
 }
 module.exports={createResearchSessions,clock,grounded};

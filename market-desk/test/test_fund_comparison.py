@@ -35,6 +35,14 @@ class FundComparisonTest(unittest.TestCase):
         self.assertEqual(comparison.classify(excluded, 10), "excluded")
         self.assertEqual(excluded["failed"], ["AUM"])
 
+    def test_weekend_nav_does_not_hide_the_larger_matching_cohort(self):
+        def row(date, value):
+            return {"navDate": date, "metrics": {"return3y": value}}
+        weekday = [row("2026-12-11", 4), row("2026-12-11", 5)]
+        self.assertEqual(comparison.comparison_date(weekday + [row("2026-12-13", 6)]), "2026-12-11")
+        self.assertEqual(comparison.comparison_date(weekday + [row("2026-12-13", 6), row("2026-12-13", 7)]), "2026-12-13")
+        self.assertIsNone(comparison.comparison_date([row("2026-12-13", None)]))
+
 
 if __name__ == "__main__":
     unittest.main()
