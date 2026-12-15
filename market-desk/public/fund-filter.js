@@ -8,6 +8,7 @@ const FundFilter=(()=>{
     ...segment.ranked.map((row,index)=>({...row,rank:index+1,category:segment.name,next:segment.ranked[index+1]})),
     ...segment.others.map(row=>({...row,category:segment.name}))
   ]);
+  const screenMetric=(row,key)=>row.metrics[key]??(key==='aum'||key==='return3y'?row.preview?.[key]:undefined);
   function matches(row,{query='',coverage='all',...filters}){
     const queryMatch=query.trim().toLowerCase().split(/\s+/).filter(Boolean).every(word=>
       [row.code,row.name,row.amc].join(' ').toLowerCase().includes(word));
@@ -15,7 +16,7 @@ const FundFilter=(()=>{
     return queryMatch&&statusMatch&&(!filters.amc||filters.amc===row.amc)&&
       thresholds.every(([key,,metric,max])=>{
         if(filters[key]===''||filters[key]===undefined)return true;
-        const bound=Number(filters[key]),value=row.metrics[metric];
+        const bound=Number(filters[key]),value=screenMetric(row,metric);
         return Number.isFinite(bound)&&Number.isFinite(value)&&(max?value<=bound:value>=bound);
       });
   }
@@ -38,17 +39,28 @@ const FundFilter=(()=>{
     const h=React.createElement,{useState}=React;
     const [code,setCode]=useState(''),[error,setError]=useState('');
     const chosen=selected.map(key=>({key,row:index.get(key)})),base=chosen[0]?.row;
+    const displayName=row=>row.name+' · '+row.code;
+    const words=code.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const suggestions=[];
+    if(words.length)for(const row of index.values()){
+      if(words.every(word=>displayName(row).toLowerCase().includes(word)))suggestions.push(row);
+      if(suggestions.length===12)break;
+    }
     function add(e){
       e.preventDefault();
-      const exact=code.trim();
-      if(!/^\d{5,7}$/.test(exact)||!index.has(exact)){setError('No matching AMFI code in this screener.');return;}
+      const search=code.trim();
+      const match=suggestions.find(row=>displayName(row)===search);
+      const exact=index.has(search)?search:match&&String(match.code);
+      if(!exact){setError(suggestions.length?'Choose a scheme from the suggestions or enter its AMFI code.':'No scheme matches that name or AMFI code.');return;}
       if(selected.includes(exact)){setError('That AMFI plan is already selected.');return;}
       if(selected.length>=3){setError('Remove a plan to compare another.');return;}
       selectCode(exact);setCode('');setError('');
     }
     return h('section',{className:'fund-compare', 'aria-labelledby':'fund-compare-heading'},
       h('h3',{id:'fund-compare-heading'},'Compare exact AMFI plans'),
-      h('form',{onSubmit:add,className:'tools'},h('label',null,'AMFI code',h('input',{value:code,onChange:e=>{setCode(e.target.value);setError('');},inputMode:'numeric',maxLength:7,placeholder:'e.g. 120403'})),
+      h('form',{onSubmit:add,className:'tools'},h('label',null,'Scheme name or AMFI code',
+        h('input',{value:code,onChange:e=>{setCode(e.target.value);setError('');},list:'fund-compare-schemes',autoComplete:'off',placeholder:'e.g. Invesco or 120403'}),
+        h('datalist',{id:'fund-compare-schemes'},suggestions.map(row=>h('option',{key:row.code,value:displayName(row)})))),
         h('button',{type:'submit',className:'pill',disabled:selected.length>=3},'Add to comparison'),h('small',{className:'muted'},selected.length+' of 3 selected')),
       error&&h('p',{role:'status',className:'msg'},error),
       chosen.length>0&&h('div',{className:'fund-compare-cards'},chosen.map(({key,row},i)=>h('article',{key,className:'fund-compare-card'},
@@ -67,6 +79,6 @@ const FundFilter=(()=>{
             h('div',{className:'tools'},h('button',{type:'button',className:'pill',onClick:()=>inspect(key)},'Open NAV profile'),
               row.source&&/^https:\/\//i.test(row.source)&&h('a',{href:row.source,target:'_blank',rel:'noopener noreferrer'},'Source figures')))))));
   }
-  return {ALL,empty,combine,matches,houseNames,excess,delta,Filters,Comparison};
+  return {ALL,empty,combine,matches,houseNames,excess,delta,Filters,Comparison,screenMetric};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=FundFilter;

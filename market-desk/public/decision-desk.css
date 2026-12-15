@@ -17,3 +17,5 @@
 .decision-driver ul,.decision-brief{margin-top:.75rem}
 @media(max-width:980px){.decision-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.decision-row dl{grid-column:1 / -1}}
 @media(max-width:600px){.decision-row{grid-template-columns:minmax(0,1fr)}.decision-heading{display:grid}.decision-driver dl{grid-template-columns:minmax(0,1fr)}}
+
+.decision-position{display:grid;gap:.25rem}

@@ -1,10 +1,13 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "highlights": [
-    "Compare index funds and ETFs with published tracking data. Active fund rankings refresh in the background.",
-    "Review ranked holdings with Local AI. Chart analysis uses the selected dates and drawn trendline.",
-    "Reopen earlier editions of Morning Wire and see large-cap shortlist coverage by screening stage.",
-    "Load NSE monthly stock-option contracts into the covered-call and cash-secured-put calculator.",
-    "Managed launches can apply a verified update while idle. Local model setup tests inference, and private backups can be verified before restore."
+    "Windows startup gives account protection and the local database more time to reconnect after a slow wake.",
+    "Search equities and mutual funds from any page with Ctrl K or ⌘ K. The compact mobile menu brings all sections into view.",
+    "Morning Wire prioritizes the current local AI briefing and can recover missed editions from the previous three days of saved headlines.",
+    "See why a fund leads its category, compare it with the runner-up and open the full list. Growth Vector now distinguishes missing accounts from negative growth baselines.",
+    "Fund Research shows verified Mid Cap, Small Cap and Flexi Cap return coverage as it loads. It adds each category ranking after checking the underlying evidence.",
+    "Save optional position size and average cost locally. The AI Desk shows dated valuation and unrealized P/L for priced holdings.",
+    "Windows setup installs dependencies and registers Parallax and optional Local AI to start at sign-in.",
+    "Managed launches can reuse the updated launcher from a verified release while keeping the original clone and private data."
   ]
 }

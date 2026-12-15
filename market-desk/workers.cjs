@@ -19,7 +19,10 @@ function worker(role,env){
  run();
  return {ready:()=>up,close(){closed=true;clearTimeout(timer);if(proc)proc.kill();},call(action,value={}){
   if(!up||pending.size>=100)return Promise.reject(Object.assign(Error(role+' service is busy or starting.'),{status:503}));
-  return new Promise((resolve,reject)=>{const id=++next;const timer=setTimeout(()=>{pending.delete(id);reject(Object.assign(Error(role+' service timed out.'),{status:504}));},role==='scorer'?90000:15000);
+  // Account creation and sign-in may compete for memory with the local AI runner.
+  const passwordCheck=role==='identity'&&(action==='register'||action==='login');
+  const timeout=role==='scorer'?90000:passwordCheck?45000:15000;
+  return new Promise((resolve,reject)=>{const id=++next;const timer=setTimeout(()=>{pending.delete(id);reject(Object.assign(Error(role+' service timed out.'),{status:504}));},timeout);
    pending.set(id,{resolve,reject,timer});const msg={id,action,value};
    try{if(role==='scorer')proc.stdin.write(JSON.stringify(msg)+'\n');else proc.send(msg);}catch(err){clearTimeout(timer);pending.delete(id);reject(err);}
   });

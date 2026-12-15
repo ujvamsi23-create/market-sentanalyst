@@ -116,11 +116,109 @@ summary:focus-visible {
 }
 .user-chip {
   color: var(--text);
+  background: none;
+  border: 0;
   padding-left: 15px;
   border-left: 1px solid var(--line);
   max-width: 24ch;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.user-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-trigger,
+.mobile-menu {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #41475a;
+  background: #171d2a;
+  color: #c4cede;
+  font-size: 14px;
+}
+.search-trigger {
+  width: min(32vw, 460px);
+}
+.search-trigger:hover,
+.mobile-menu:hover {
+  border-color: var(--lav);
+  color: white;
+}
+.search-trigger kbd {
+  margin-left: auto;
+  border: 1px solid #464b61;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font: 12px var(--mono);
+}
+.mobile-menu {
+  display: none;
+}
+.quick-search {
+  width: min(94vw, 680px);
+  max-height: 82dvh;
+  margin: 10dvh auto auto;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid #564e73;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 18px 50px #030407ab;
+}
+.quick-search::backdrop {
+  background: #060913bc;
+  backdrop-filter: blur(4px);
+}
+.quick-search header,
+.quote-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.quick-search h2 {
+  margin: 0;
+  font: 600 28px var(--display);
+}
+.quick-search .picker-menu {
+  position: static;
+  box-shadow: none;
+}
+.quick-search .picker-meta {
+  position: sticky;
+  top: 0;
+  background: #172031;
+}
+.quote-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.quote-controls .instrument-picker {
+  max-width: none;
+}
+.quote-controls .ghost {
+  min-height: 46px;
+}
+.quote-options .tools {
+  gap: 6px;
+  margin: 10px 0;
+}
+.tools .pill[aria-pressed="true"] {
+  background: #322a47;
+  border-color: #9279d1;
+  color: #e2d8ff;
+}
+.fund-profile-panel,
+.fund-screener-controls {
+  scroll-margin-top: 80px;
 }
 .glyph {
   display: block;
@@ -161,11 +259,11 @@ summary:focus-visible {
 }
 .work-nav {
   display: grid;
-  gap: 5px;
+  gap: 3px;
 }
 .navitem {
-  padding: 11px 12px;
-  min-height: 45px;
+  padding: 9px 12px;
+  min-height: 41px;
   color: #b8bfd0;
   font-size: 15px;
   background: transparent;
@@ -201,9 +299,9 @@ summary:focus-visible {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  min-height: 192px;
-  margin: 0 0 22px;
-  padding: 24px clamp(20px, 3vw, 46px);
+  min-height: 112px;
+  margin: 0 0 16px;
+  padding: 18px clamp(20px, 2vw, 30px);
   border: 1px solid #34384a;
   border-radius: 12px;
   background: #10131e url("/assets/parallax.webp") right 45% / cover no-repeat;
@@ -233,10 +331,9 @@ summary:focus-visible {
   letter-spacing: -0.035em;
   margin: 7px 0 10px;
 }
-.hero p {
-  max-width: min(64%, 52ch);
-  margin: 0;
-  color: #c4c9d7;
+.hero h1 {
+  font-size: clamp(38px, 4vw, 56px);
+  margin: 4px 0;
 }
 .grid {
   display: grid;
@@ -312,6 +409,7 @@ footer,
 }
 .stat small,
 .stat strong {
+  overflow-wrap: anywhere;
   display: block;
 }
 .stat strong {
@@ -449,7 +547,7 @@ th {
 }
 .gridform {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 12px;
 }
 summary {
@@ -563,9 +661,6 @@ footer {
   top: 5px;
 }
 @media (min-width: 1250px) {
-  .hero {
-    min-height: 220px;
-  }
   .login-stage {
     max-height: 980px;
   }
@@ -588,8 +683,8 @@ footer {
     padding: 28px;
     gap: 28px;
   }
-  .hero p {
-    max-width: 70%;
+  .search-trigger kbd {
+    display: none;
   }
 }
 @media (max-width: 720px) {
@@ -622,11 +717,39 @@ footer {
   .mast-meta time {
     display: none;
   }
-  .work-nav {
+  .rail {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .rail .rail-brief,
+  .search-trigger span,
+  .mast-meta button.user-chip span,
+  .mobile-menu[aria-expanded="false"] + .work-nav {
+    display: none;
+  }
+  .rail .rail-more {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .rail .rail-more summary {
+    margin: 0;
+    padding: 8px;
+  }
+  .mobile-menu {
     display: flex;
-    gap: 5px;
-    overflow-x: auto;
-    padding: 2px;
+    justify-self: start;
+  }
+  .search-trigger {
+    width: auto;
+    padding: 8px;
+    margin-left: auto;
+  }
+  .work-nav {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 4px;
   }
   .navitem {
     flex: none;
@@ -642,17 +765,40 @@ footer {
     padding: 12px;
   }
   .hero {
-    min-height: 160px;
-    padding: 20px;
+    min-height: 88px;
+    padding: 14px 16px;
     margin-bottom: 14px;
-    background-position: 66% center;
+    background-position: 56% center;
+  }
+  .hero:before {
+    background: linear-gradient(90deg,#10131cf7 5%, #10131cd4 48%, #10131c14);
   }
   .hero h1 {
-    font-size: 43px;
+    font-size: clamp(29px,8.5vw,40px);
   }
-  .hero p {
-    font-size: 14px;
-    max-width: 78%;
+  .quote-controls {
+    grid-template-columns: auto;
+    gap: 8px;
+  }
+  .quote-controls .ghost {
+    min-height: 38px;
+    padding: 6px 10px;
+  }
+  .tools.fund-jump {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    gap: 4px;
+  }
+  .fund-jump .pill {
+    font: 600 13px/1.2 "Segoe UI", sans-serif;
+    padding: 7px 5px;
+    min-height: 42px;
+  }
+  .stat {
+    min-width: min(100%,145px);
+  }
+  .stat strong {
+    font-size: 25px;
   }
   .login-stage {
     min-height: 0;
@@ -683,12 +829,26 @@ footer {
     font-size: 39px;
   }
   .gridform {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0,1fr);
   }
   .shell > .grid {
     gap: 12px;
   }
   .user-chip {
     max-width: 16ch;
+  }
+}
+@media (max-width: 420px) {
+  .mast .brand {
+    font-size: 18px;
+    letter-spacing: .055em;
+    gap: 4px;
+  }
+  .mast-meta button.user-chip {
+    display: none;
+  }
+  .mast .release-link {
+    min-height: 34px;
+    max-width: 125px;
   }
 }

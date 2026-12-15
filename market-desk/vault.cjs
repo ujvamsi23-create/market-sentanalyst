@@ -2,7 +2,8 @@
 const fs=require('node:fs'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
 function dpapi(input,mode){
  const helper=require('node:path').join(__dirname,'windows-vault.py');
- const answer=spawnSync(process.env.DESK_PYTHON||'python',['-I','-S',helper,mode],{input:input.toString('base64'),encoding:'utf8',timeout:15000,windowsHide:true});
+ const answer=spawnSync(process.env.DESK_PYTHON||'python',['-I','-S',helper,mode],{input:input.toString('base64'),encoding:'utf8',timeout:45000,windowsHide:true});
+ if(answer.error?.code==='ETIMEDOUT')throw Error('Windows key protection timed out. Retry after the computer finishes starting.');
  if(answer.status!==0||!answer.stdout)throw Error('Windows account key protection unavailable. Sign in with the Windows profile that owns this desk.');
  return Buffer.from(answer.stdout.trim(),'base64');
 }

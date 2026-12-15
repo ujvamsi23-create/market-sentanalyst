@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
 const preferred=['Mid Cap','Small Cap','Flexi Cap'];
 const source='https://portal.amfiindia.com/spages/NAVAll.txt';
+const {bundledFundEvidence}=require('./market-context.cjs');
 
 function starterCatalogue(master){
   const groups=new Map();
@@ -13,7 +14,7 @@ function starterCatalogue(master){
     const group=normalized.startsWith('ELSS')?'ELSS':normalized;
     if(!groups.has(group))groups.set(group,[]);
     groups.get(group).push({code:String(code),name,amc,navDate:null,metrics:{},categoryReturn:null,source,
-      status:'unverified',failed:[],missing:['Verified scheme metrics']});
+      status:'unverified',failed:[],missing:['Current comparable scheme metrics'],preview:bundledFundEvidence(code)});
   }
   const sortKey=name=>preferred.includes(name)?preferred.indexOf(name):preferred.length;
   const segments=[...groups.entries()].sort((a,b)=>sortKey(a[0])-sortKey(b[0])||a[0].localeCompare(b[0]))

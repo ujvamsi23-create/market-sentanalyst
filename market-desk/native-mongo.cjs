@@ -7,8 +7,9 @@ async function startNative(dir,cfg,executable){
   const dbPath=path.join(dir,'mongo-data');
   fs.mkdirSync(dbPath,{recursive:true,mode:0o700});
   const url='mongodb://127.0.0.1:'+cfg.mongoPort+'/?directConnection=true';
-  const options={serverSelectionTimeoutMS:1100,connectTimeoutMS:1000};
-  const admin=()=>new MongoClient(url,{...options,auth:{username:'deskadmin',password:cfg.root},authSource:'admin'});
+  // A fresh server can accept TCP connections before its first authenticated handshake completes.
+  const options={serverSelectionTimeoutMS:20000,connectTimeoutMS:10000};
+  const admin=(overrides={})=>new MongoClient(url,{...options,...overrides,auth:{username:'deskadmin',password:cfg.root},authSource:'admin'});
   async function provision(client){
     const args=await client.db('admin').command({getCmdLineOpts:1});
     if(path.resolve(args.parsed.storage?.dbPath||'.')!==path.resolve(dbPath))throw Error('This MongoDB port belongs to a different data directory.');
@@ -19,7 +20,7 @@ async function startNative(dir,cfg,executable){
       }
     }
   }
-  const prior=admin();
+  const prior=admin({serverSelectionTimeoutMS:1500});
   let connected=false;
   try{await prior.connect();connected=true;}catch{}
   if(connected){try{await provision(prior);}finally{await prior.close();}return async()=>{};}
@@ -27,7 +28,7 @@ async function startNative(dir,cfg,executable){
   const log=path.join(dir,'mongo-start-'+process.pid+'-'+Date.now()+'.log');
   const child=spawn(executable,['--bind_ip','127.0.0.1','--port',String(cfg.mongoPort),'--auth','--dbpath',dbPath,'--logpath',log,'--setParameter','diagnosticDataCollectionEnabled=false'],{windowsHide:true,stdio:'ignore'});
   let error;child.once('error',e=>{error=e;});
-  const deadline=Date.now()+35000;
+  const deadline=Date.now()+90000;
   const kill=()=>{if(child.exitCode===null&&!child.killed)child.kill();};
   process.once('exit',kill);
   try{
@@ -55,7 +56,7 @@ async function startNative(dir,cfg,executable){
   }catch(e){kill();throw e;}
   async function stop(){
     if(child.exitCode!==null)return;
-    const client=admin();
+    const client=admin({serverSelectionTimeoutMS:3000});
     try{await client.connect();await client.db('admin').command({shutdown:1,force:false,timeoutSecs:2},{timeoutMS:5000});}
     catch{}finally{await client.close();}
     for(let i=0;i<25&&child.exitCode===null;i++)await wait(120);

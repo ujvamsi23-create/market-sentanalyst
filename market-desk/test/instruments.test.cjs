@@ -84,4 +84,10 @@ test('Bundled fund directory includes exact Direct Growth codes with dates and n
   assert.ok(mid.total>0);assert.equal(mid.covered,0);assert.deepEqual(mid.ranked,[]);
   assert.ok(mid.others.some(row=>row.code==='120403'&&row.name.includes('Invesco')&&row.navDate===null));
   assert.ok(mid.others.every(row=>!Object.keys(row.metrics).length&&row.status==='unverified'));
+  const flex=data.segments.find(s=>s.name==='Flexi Cap').others.find(r=>r.code==='118955');
+  const {matches}=require('../public/fund-filter.js');
+  assert.equal(flex.preview.navDate,'2026-11-27');
+  assert.ok(flex.preview.return3y>0&&flex.preview.aum>500&&flex.preview.baseExpense<1);
+  assert.equal(matches(flex,{minReturn:'1',minAum:'500'}),true);
+  assert.equal(matches(flex,{maxTer:'1'}),false);
 });

@@ -63,15 +63,10 @@ node tools/startup.cjs start
 opening_url="$(node tools/startup.cjs url)"
 printf 'Open %s once the gateway starts.\n' "$opening_url"
 printf 'Check progress with: node tools/startup.cjs status\n'
-if [[ "${1:-}" != --data-only ]]; then
-  model_disk="${OLLAMA_MODELS:-$HOME}"
-  while [[ ! -d "$model_disk" && "$model_disk" != . ]]; do model_disk="$(dirname "$model_disk")"; done
-  free_kib="$(df -Pk "$model_disk" | awk 'NR==2 {print $4}')"
-  if [[ "$free_kib" =~ ^[0-9]+$ ]] && [[ "$free_kib" -ge 8388608 ]]; then
-    if ! /bin/bash tools/setup-model-mac.sh; then
-      echo 'Data tools remain available. Rerun /bin/bash tools/setup-model-mac.sh to finish the optional model setup.' >&2
-    fi
-  else
-    echo 'Data tools are ready. The local model needs at least 8 GiB of free disk space for setup.' >&2
-  fi
+if [[ "${1:-}" == --data-only ]]; then
+  /bin/bash tools/setup-model-mac.sh --disable-retry
+elif /bin/bash tools/setup-model-mac.sh --enable-retry; then
+  echo 'Local model setup runs in the background and retries if interrupted. See ~/Library/Logs/ParallaxMarketDesk/model-setup.log.'
+else
+  echo 'Data tools remain available. Run /bin/bash tools/setup-model-mac.sh for foreground local model setup.' >&2
 fi

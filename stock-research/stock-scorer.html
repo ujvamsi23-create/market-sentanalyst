@@ -352,7 +352,7 @@ summary {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: 65px minmax(30px, 1fr) 48px;
+  grid-template-columns: 65px minmax(30px, 1fr) 72px;
   align-items: center;
   gap: 8px;
   font: 13px var(--mono);
@@ -387,6 +387,17 @@ summary {
 }
 .matrix td small {
   font: 12px var(--mono);
+}
+.matrix td[data-issue] {
+  text-align: left;
+  color: var(--muted);
+}
+.matrix td[data-issue] small {
+  margin-top: 3px;
+}
+.dial .score-unavailable {
+  font: 13px var(--mono);
+  color: var(--muted);
 }
 .matrix td[data-band="3"],
 .matrix td[data-band="4"] {
@@ -691,11 +702,32 @@ function dateOK(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Nu
 function age(s,ref=today()){return dateOK(s)&&dateOK(ref)?(Date.parse(ref)-Date.parse(s))/86400000:NaN;}
 function band(x){return !finite(x)?null:x>=20?4:x>=15?3:x>=10?2:x>=5?1:0;}
 function consecutive(rows){return rows.every((r,i)=>!i||r.year===rows[i-1].year+1);}
-function growth(c){let a=c.financials||[],r=a.slice(-6),values=keys.map(()=>[]),scores=keys.map(()=>[]),missing=[];if(r.length<6||!consecutive(r))return {score:null,rows:r,values,scores,reason:'Six consecutive annual observations required'};for(let i=1;i<6;i++)keys.forEach((k,j)=>{let v=r[i][k],reason='missing value';if(['sales','pat','tax'].includes(k)){let b=r[i-1][k];reason=finite(b)&&b<=0?'nonpositive prior-year baseline':reason;v=finite(v)&&finite(b)&&b>0?(v/b-1)*100:null;}v=finite(v)?v:null;if(v===null)missing.push(shortNames[j]+' '+r[i].year+' ('+reason+')');values[j].push(v);scores[j].push(band(v));});let all=scores.flat();return {score:all.every(finite)?all.reduce((a,b)=>a+b,0):null,rows:r,values,scores,reason:missing.join(', ')};}
+function growth(c){
+  const history=c.financials||[], latest=history.at(-1)?.year;
+  const byYear=new Map(history.slice(-6).map(row=>[row.year,row]));
+  const years=latest===undefined?[]:Array.from({length:5},(_,i)=>latest-4+i);
+  const measures=keys.map(key=>years.map(year=>{
+    const value=byYear.get(year)?.[key];
+    if(key==='opm'||key==='roce'){
+      return finite(value)?{value,points:band(value)}:{issue:'missing',detail:'Missing FY'+year+' observation'};
+    }
+    const prior=year-1, baseline=byYear.get(prior)?.[key];
+    const absent=[...(!finite(baseline)?[prior]:[]),...(!finite(value)?[year]:[])];
+    if(absent.length)return {issue:'missing',detail:'Missing '+absent.map(y=>'FY'+y).join(' and ')+' observation'+(absent.length>1?'s':'')};
+    if(baseline<=0)return {issue:'baseline',detail:'FY'+prior+' baseline was '+fmt(baseline)+' crore'};
+    const change=(value/baseline-1)*100;
+    return finite(change)?{value:change,points:band(change)}:{issue:'unavailable',detail:'Percentage change exceeds the numeric range'};
+  }));
+  const cells=measures.flat(), available=cells.filter(cell=>finite(cell.points));
+  const hasMissing=!cells.length||cells.some(cell=>cell.issue==='missing');
+  const hasBaseline=cells.some(cell=>cell.issue==='baseline');
+  const score=available.length===25?available.reduce((sum,cell)=>sum+cell.points,0):null;
+  return {score,years,measures,available:available.length,hasMissing,hasBaseline};
+}
 function regression(rows,k){if(rows.length<5||!consecutive(rows))return {ok:false,reason:'Five consecutive observations required'};const missing=rows.filter(r=>!finite(r[k])).map(r=>r.year);if(missing.length)return {ok:false,reason:'Missing values for '+missing.join(', ')};let n=rows.length,x=rows.map(r=>r.year),y=rows.map(r=>r[k]),mx=x.reduce((a,b)=>a+b)/n,my=y.reduce((a,b)=>a+b)/n;if(my<=0)return {ok:false,reason:'Nonpositive annual average'};let slope=x.reduce((s,v,i)=>s+(v-mx)*(y[i]-my),0)/x.reduce((s,v)=>s+(v-mx)**2,0),ss=y.reduce((s,v)=>s+(v-my)**2,0),err=y.reduce((s,v,i)=>s+(v-(my+slope*(x[i]-mx)))**2,0),r2=ss?Math.max(0,Math.min(1,1-err/ss)):0;return {ok:true,slope,change:slope/my*100,r2,values:y};}
 function trends(c,level='moderate',years=10){let r=(c.financials||[]).slice(-years),threshold=level==='strict'?[10,.55]:[5,.25],items=['price','tax','dividend','sales'].map(k=>{let v=regression(r,k);return {...v,k,pass:v.ok&&v.slope>0&&v.change+1e-10>=threshold[0]&&v.r2+1e-10>=threshold[1]};}),complete=items.every(x=>x.ok)&&finite(c.marketCapCr),valid=complete&&c.marketCapCr>=10000&&items.every(x=>x.pass);return {items,rows:r,complete,valid,verdict:complete?(valid?'Valid':'Invalid'):'Incomplete'};}
 function analyse(c,level){let g=growth(c),t=trends(c,level),missing=[],fails=[],watch=[];let last=(c.financials||[]).at(-1),ratio=finite(c.equityCr)&&c.equityCr>0&&finite(c.borrowingsCr)&&c.borrowingsCr>=0?c.borrowingsCr/c.equityCr:null;
-if(!c.sector||/bank|insur|financ|lending|nbfc/i.test(c.sector))missing.push('Sector-specific model required');if(!c.source||!dateOK(c.capturedAt)||!(age(c.capturedAt)>=0))missing.push('Missing or future evidence date/source');if(!dateOK(data.asOf)||age(data.asOf)<0)missing.push('Missing or future dataset date');if(!last||!(age(last.year+'-03-31')>=0&&age(last.year+'-03-31')<=550))missing.push('Annual data missing, future or stale');if(!(finite(c.price)&&c.price>0&&age(c.quoteDate)>=0&&age(c.quoteDate)<=4&&dateOK(c.capturedAt)&&c.quoteDate<=c.capturedAt))missing.push('Fresh dated price required');if(!finite(g.score))missing.push('Incomplete growth history');if(!t.complete)missing.push('Incomplete trend history');if(!finite(ratio))missing.push('Borrowings/equity unavailable');if(!finite(c.marketCapCr)||c.marketCapCr<=0)missing.push('Market cap unavailable');if(!(finite(c.pe)&&c.pe>0&&finite(c.peerPe)&&c.peerPe>0))missing.push('Current P/E and peer P/E required');
+if(!c.sector||/bank|insur|financ|lending|nbfc/i.test(c.sector))missing.push('Sector-specific model required');if(!c.source||!dateOK(c.capturedAt)||!(age(c.capturedAt)>=0))missing.push('Missing or future evidence date/source');if(!dateOK(data.asOf)||age(data.asOf)<0)missing.push('Missing or future dataset date');if(!last||!(age(last.year+'-03-31')>=0&&age(last.year+'-03-31')<=550))missing.push('Annual data missing, future or stale');if(!(finite(c.price)&&c.price>0&&age(c.quoteDate)>=0&&age(c.quoteDate)<=4&&dateOK(c.capturedAt)&&c.quoteDate<=c.capturedAt))missing.push('Fresh dated price required');if(!finite(g.score))missing.push(g.hasMissing?'Growth observations missing':g.hasBaseline?'Growth baseline is zero or negative':'Growth score unavailable');if(!t.complete)missing.push('Incomplete trend history');if(!finite(ratio))missing.push('Borrowings/equity unavailable');if(!finite(c.marketCapCr)||c.marketCapCr<=0)missing.push('Market cap unavailable');if(!(finite(c.pe)&&c.pe>0&&finite(c.peerPe)&&c.peerPe>0))missing.push('Current P/E and peer P/E required');
 if(finite(g.score)&&g.score<50)fails.push('Growth <50');if(finite(c.marketCapCr)&&c.marketCapCr<10000)fails.push('Cap <₹10,000 Cr');if(finite(ratio)&&ratio>=.3)fails.push('Borrowings/equity ≥0.3');if(last&&finite(last.pat)&&last.pat<=0)fails.push('Latest PAT ≤0');if(finite(g.score)&&g.score<76)watch.push('Growth below 76');if(t.complete&&!t.valid)watch.push('Trend test failed');if(finite(c.pe)&&finite(c.peerPe)&&c.pe>c.peerPe)watch.push('P/E above peer benchmark');let status=missing.length?'Needs data':fails.length?'Screened out':watch.length?'Watchlist':'Candidate';let reasons=[...missing,...fails,...watch];return {c,g,t,ratio,status,reason:reasons.join('; ')||'All local research filters pass',trendMean:t.complete?t.items.reduce((s,x)=>s+x.change,0)/4:-Infinity,rank:null};}
 function validate(d){if(!d||!Array.isArray(d.companies)||!Array.isArray(d.universe)||!d.universe.length)throw Error('Expected nonempty universe[] and companies[].');if(!dateOK(d.asOf))throw Error('asOf must be a real YYYY-MM-DD date.');let seen=new Set;for(let s of d.universe){if(typeof s!=='string'||!s.trim()||s!==s.trim().toUpperCase()||seen.has(s))throw Error('Universe symbols must be unique uppercase strings.');seen.add(s);}let cs=new Set;for(let c of d.companies){if(!c||!seen.has(c.symbol)||cs.has(c.symbol))throw Error('Duplicate company or symbol outside universe.');cs.add(c.symbol);if(Object.hasOwn(c,'observedSport')){c.referenceGrowthScore??=c.observedSport;delete c.observedSport;}if(!Array.isArray(c.financials))throw Error('financials[] required for '+c.symbol);let prev=0;for(let r of c.financials){if(!Number.isInteger(r.year)||r.year<1900||r.year>2200||r.year<=prev)throw Error('Years must be unique and ascending for '+c.symbol);prev=r.year;for(let k of [...keys,'dividend','price'])if(r[k]!=null&&!finite(r[k]))throw Error(k+' must be numeric or null for '+c.symbol);}for(let k of ['marketCapCr','equityCr','borrowingsCr','price','pe','peerPe'])if(c[k]!=null&&!finite(c[k]))throw Error(k+' must be numeric or null');}return d;}
 function companies(){let map=new Map(data.companies.map(c=>[c.symbol,c]));return data.universe.map(s=>map.get(s)||{symbol:s,name:s,financials:[]});}
@@ -738,20 +770,29 @@ function selectedCompany(value){const query=value.trim().toUpperCase();return da
 function raw(c){let r=c.financials||[],source=esc(c.source||'not supplied');if(/^https?:\/\//i.test(c.source||''))source='<a href="'+source+'" target="_blank" rel="noopener noreferrer">'+source+'</a>';return '<details class="panel"><summary>Annual financial statements</summary><p>Source '+source+' · captured '+esc(c.financialsCapturedAt||c.capturedAt)+' · annual ₹ crore except price and percentage ratios</p>'+(finite(c.referenceGrowthScore)?'<p>Imported reference growth score '+fmt(c.referenceGrowthScore)+'/100.</p>':'')+'<div class="table"><table><thead><tr><th>Year</th>'+['sales','pat','opm','roce','tax','dividend','price'].map(k=>'<th>'+k+'</th>').join('')+'</tr></thead><tbody>'+r.map(v=>'<tr><td>'+v.year+'</td>'+['sales','pat','opm','roce','tax','dividend','price'].map(k=>'<td>'+fmt(v[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';}
 
 function renderGrowth(c, saveRecent=true){
-  const g=growth(c), years=g.rows.slice(1);
-  const totals=g.scores.map(series=>series.length===5 && series.every(finite) ? series.reduce((a,b)=>a+b,0) : null);
-  const label=finite(g.score) ? (g.score>=76?'Strong growth':g.score>=50?'Watchlist range':'Weak growth') : 'Incomplete history';
-  const breakdown=totals.map((total,i)=>'<div class="bar-row"><span>'+shortNames[i]+'</span><span class="bar"><i style="width:'+(finite(total)?total*5:0)+'%"></i></span><b>'+fmt(total)+'/20</b></div>').join('');
-  const tableRows=names.map((name,i)=>'<tr><th scope="row">'+name+'</th>'+years.map((_,j)=>{
-    const value=g.values[i][j], points=g.scores[i][j];
-    return '<td data-band="'+(finite(points)?points:'')+'"><strong>'+fmt(points)+'</strong><small>'+fmt(value)+(finite(value)?'%':'')+'</small></td>';
-  }).join('')+'<td><b>'+fmt(totals[i])+'</b></td></tr>').join('');
-  $('growthResult').innerHTML='<article class="readout"><div class="dial" style="--arc:'+(g.score??0)+'%"><strong class="big">'+fmt(g.score)+'</strong><small>/ 100</small></div>'+
+  const g=growth(c), complete=finite(g.score);
+  const coverage=g.measures.map(series=>{
+    const scored=series.filter(cell=>finite(cell.points));
+    return {total:scored.reduce((sum,cell)=>sum+cell.points,0),max:scored.length*4};
+  });
+  const label=complete?(g.score>=76?'Strong growth':g.score>=50?'Watchlist range':'Weak growth'):'Partial assessment';
+  const breakdown=coverage.map(({total,max},i)=>'<div class="bar-row"><span>'+shortNames[i]+'</span><span class="bar" aria-hidden="true"><i style="width:'+(max===20?total*5:0)+'%"></i></span><b>'+(max?total+'/'+max:'—')+(max>0&&max<20?'*':'')+'</b></div>').join('');
+  const tableRows=names.map((name,i)=>'<tr><th scope="row">'+name+'</th>'+g.measures[i].map(cell=>{
+    if(cell.issue){
+      const state=cell.issue==='baseline'?'N/A':cell.issue==='missing'?'Missing':'Unavailable';
+      return '<td data-issue="'+cell.issue+'"><strong>'+state+'</strong><small>'+esc(cell.detail)+'</small></td>';
+    }
+    return '<td data-band="'+cell.points+'"><strong>'+cell.points+'</strong><small>'+fmt(cell.value)+'%</small></td>';
+  }).join('')+'<td><b>'+(coverage[i].max?coverage[i].total+'/'+coverage[i].max:'—')+'</b></td></tr>').join('');
+  const explanation=[g.hasBaseline?'N/A means the prior-year baseline was zero or negative.':null,
+    g.hasMissing?'Missing means a required annual observation was unavailable.':null].filter(Boolean).join(' ');
+  $('growthResult').innerHTML='<article class="readout"><div class="dial" style="--arc:'+(g.score??0)+'%">'+
+    (complete?'<strong class="big">'+fmt(g.score)+'</strong><small>/ 100</small>':'<strong class="score-unavailable">Score unavailable</strong><small>'+g.available+'/25 cells</small>')+'</div>'+
     '<div><span class="eyebrow">'+esc(c.symbol)+' / '+label+'</span><h2>'+esc(c.name||c.symbol)+'</h2><p class="muted">Market cap ₹'+fmt(c.marketCapCr)+' crore</p></div>'+
-    '<div class="score-bars" aria-label="Points by financial measure">'+breakdown+'</div></article>'+
+    '<div class="score-bars" aria-label="Points by financial measure">'+breakdown+(coverage.some(({max})=>max>0&&max<20)?'<small>* Subtotal for scorable years</small>':'')+'</div></article>'+
     '<article class="panel"><h2>Annual score grid</h2><p class="muted">Each cell shows points out of four and the underlying percentage.</p>'+
-    (finite(g.score)?'':'<p class="bad">'+esc(g.reason)+'</p>')+
-    '<div class="table"><table class="matrix"><thead><tr><th scope="col">Measure</th>'+years.map(row=>'<th scope="col">'+row.year+'</th>').join('')+'<th scope="col">Total /20</th></tr></thead><tbody>'+tableRows+'</tbody></table></div></article>'+raw(c);
+    (complete?'':'<p class="muted">The overall score requires all 25 cells. '+explanation+'</p>')+
+    (g.years.length?'<div class="table"><table class="matrix"><thead><tr><th scope="col">Measure</th>'+g.years.map(year=>'<th scope="col">FY'+year+'</th>').join('')+'<th scope="col">Points available</th></tr></thead><tbody>'+tableRows+'</tbody></table></div>':'<p>No annual financial statements available.</p>')+'</article>'+raw(c);
   if(saveRecent)record(c.symbol);
 }
 function spark(values){if(!values)return '';let lo=Math.min(...values),span=Math.max(...values)-lo||1;let points=values.map((v,i)=>(5+i*290/(values.length-1))+','+(76-(v-lo)/span*66)).join(' ');return '<svg class="chart" viewBox="0 0 300 85" role="img" aria-label="Annual history sparkline"><polyline points="'+points+'" fill="none" stroke="#7b36e9" stroke-width="2.5"/></svg>';}

@@ -209,4 +209,13 @@ async function fundProfile(symbol, feed) {
     baseExpenseRatioPct,baseExpenseDate,totalExpenseRatioPct,totalExpenseDate,portfolioDate,factsDate:portfolioDate,holdings,returns,risk,insights,gaps,sources};
 }
 
-module.exports = {indices, fundProfile};
+function bundledFundEvidence(code){
+  const fund=bundled.funds[code],facts=fundFacts[code];
+  if(!fund)return null;
+  const history=series(fund.history);
+  const record=trailingReturns(history).find(row=>row.label==='3Y CAGR');
+  return {navDate:history.at(-1)?.date||null,return3y:record?.valuePct??null,returnFrom:record?.from||null,
+    aum:facts?.aumCr??null,baseExpense:facts?.expenseRatioPct??null,factsDate:facts?'2026-10-31':null,
+    source:'https://api.mfapi.in/mf/'+code,factsSource:facts?hdfcFactsheet:null};
+}
+module.exports = {indices, fundProfile, bundledFundEvidence};

@@ -2,7 +2,8 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {execFileSync}=require('node:child_process');
-const {select}=require('./release.cjs');
+const {select,cacheFor,cachedVersion}=require('./release.cjs');
+const {verifiedSupervisor}=require('./startup.cjs');
 const {windowRows,extent}=require('../market-desk/public/charts.js');
 const {expiry}=require('../market-desk/public/analytics.js');
 test('Price periods and expiry lines use recorded dates and exact strike knees',()=>{
@@ -14,7 +15,7 @@ test('Price periods and expiry lines use recorded dates and exact strike knees',
   assert.ok(data.some(p=>p.spot===103&&p.pnl===-3));assert.ok(data.some(p=>p.spot===106&&p.pnl===0));
 });
 test('Local Git origin handles healthy upgrades, bad releases, rollbacks, edits, rewrites and outage',async t=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'desk-updates-')),publisher=path.join(tmp,'publisher'),repo=path.join(tmp,'client'),cache=path.join(tmp,'cache');
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'desk-updates-')),publisher=path.join(tmp,'publisher'),repo=path.join(tmp,'client'),privateData=path.join(tmp,'private');
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true,maxRetries:4,retryDelay:150}));
   const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
   fs.mkdirSync(publisher);git(publisher,'init','-b','main');git(publisher,'config','user.email','test@example.invalid');git(publisher,'config','user.name','Release tests');
@@ -24,6 +25,7 @@ test('Local Git origin handles healthy upgrades, bad releases, rollbacks, edits,
     git(publisher,'add','.');git(publisher,'commit','-qm',value);git(publisher,'bundle','create',path.join(tmp,'origin.bundle'),'HEAD','refs/heads/main');return git(publisher,'rev-parse','HEAD');
   }
   const first=commit('first');git(tmp,'clone',path.join(tmp,'origin.bundle'),repo);
+  const cache=cacheFor(repo,privateData);
   const check=dir=>{if(fs.readFileSync(path.join(dir,'market-desk','start.cjs'),'utf8')==='bad')throw Error('bad candidate');};
   const run=rollback=>select({repo,cache,mode:'sqlite',verify:check,log:()=>{},rollback}).sha;
   const {createReleaseMonitor}=require('../market-desk/release-status.cjs');
@@ -33,11 +35,27 @@ test('Local Git origin handles healthy upgrades, bad releases, rollbacks, edits,
   assert.equal((await monitor()).state,'current');
   fs.writeFileSync(path.join(publisher,'market-desk','package.json'),JSON.stringify({version:'1.1.0'}));
   fs.writeFileSync(path.join(publisher,'market-desk','release-notes.json'),JSON.stringify({version:'1.1.0',highlights:['Charts and citations']}));
-  assert.equal(run(),first);const second=commit('second');time+=300001;
+  assert.equal(run(),first);
+  fs.mkdirSync(path.join(publisher,'tools'));
+  fs.writeFileSync(path.join(publisher,'tools','startup.cjs'),'module.exports={supervisorProtocol:1};');
+  const second=commit('second');time+=300001;
   const notification=await monitor();
   assert.equal(notification.state,'available');assert.equal(notification.current.revision,first);
   assert.equal(notification.latest.revision,second);assert.deepEqual(notification.latest.highlights,['Charts and citations']);
   assert.equal(git(repo,'rev-parse','HEAD'),first);assert.equal(run(),second);
+  const launcherConfig={mode:'--offline',private:privateData};
+  const newer=verifiedSupervisor(repo,launcherConfig);
+  assert.equal(newer.revision,second);
+  assert.equal(cachedVersion(cache,'sqlite').sha,second);
+  assert.equal(require(newer.file).supervisorProtocol,1);
+  fs.writeFileSync(path.join(repo,'market-desk','start.cjs'),'local edit');
+  assert.equal(verifiedSupervisor(repo,launcherConfig).revision,second);
+  assert.equal(fs.readFileSync(path.join(repo,'market-desk','start.cjs'),'utf8'),'local edit');
+  fs.writeFileSync(path.join(repo,'market-desk','start.cjs'),'first');
+  const savedLauncher=fs.readFileSync(newer.file);
+  fs.writeFileSync(newer.file,'changed after verification');
+  assert.equal(verifiedSupervisor(repo,launcherConfig),null);
+  fs.writeFileSync(newer.file,savedLauncher);
   commit('bad');assert.equal(run(),second);const third=commit('third');assert.equal(run(),third);
   assert.equal(run(true),second);assert.equal(run(),second);
   const fourth=commit('fourth');fs.writeFileSync(path.join(repo,'market-desk','start.cjs'),'local edit');assert.equal(run(),second);

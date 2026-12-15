@@ -2,6 +2,8 @@ import importlib.util
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,6 +44,27 @@ class FundComparisonTest(unittest.TestCase):
         self.assertEqual(comparison.comparison_date(weekday + [row("2026-12-13", 6)]), "2026-12-11")
         self.assertEqual(comparison.comparison_date(weekday + [row("2026-12-13", 6), row("2026-12-13", 7)]), "2026-12-13")
         self.assertIsNone(comparison.comparison_date([row("2026-12-13", None)]))
+
+    def test_first_refresh_publishes_base_figures_then_priority_rank(self):
+        nav_date = comparison.datetime.now(comparison.IST).date().isoformat()
+        master = {"rows": [[code, code, "Example", "Equity Scheme - " + category + " Fund", "Direct", "Growth", nav_date, "10", "Open Ended Schemes"]
+                           for code, category in [("123451", "Mid Cap"), ("123452", "Mid Cap"), ("123453", "Small Cap"), ("123454", "Small Cap")]]}
+        quotes = {r[0]: {"search_id": r[0], "nav": 10, "aum": 700, "expense_ratio": .8,
+                         "return3y": 14 if int(r[0]) % 2 else 10} for r in master["rows"]}
+        saved = []
+        facts = {"inception": "2000-01-01", "alpha": 2, "sortino": .2}
+        with TemporaryDirectory() as temp, patch.object(comparison, "pages", return_value=quotes), patch.object(comparison, "detail", return_value=facts), patch.object(comparison.public, "directory", side_effect=lambda p: real_save(p, master)):
+            with patch.object(comparison.public, "save", side_effect=lambda p, d: saved.append((p.name, d))):
+                comparison.compare(Path(temp))
+        progress = [data for name, data in saved if name == "fund-comparison-progress.json.gz"]
+        self.assertEqual(progress[0]["segments"][0]["covered"], 2)
+        self.assertEqual(progress[0]["segments"][0]["ranked"], [])
+        self.assertEqual(progress[1]["segments"][0]["ranked"][0]["code"], "123451")
+        self.assertTrue(progress[1]["segments"][1]["pending"])
+        self.assertFalse(saved[-1][1]["progress"])
+
+
+real_save = comparison.public.save
 
 
 if __name__ == "__main__":

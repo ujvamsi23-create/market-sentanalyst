@@ -26,6 +26,7 @@ vm.createContext(context);const run=s=>vm.runInContext(s,context);
   const company={symbol:ticker,name:'West Coast Paper Mills Ltd',source,capturedAt:'2026-12-04',marketCapCr:4200,
     financials:Array.from({length:9},(_,index)=>({year:2018+index,sales:100+index*16,pat:40+index*5,opm:22,roce:17,tax:20+index,dividend:2+index,price:null})),
     providerErrors:['Historical prices unavailable']};
+  Object.assign(company.financials.find(row=>row.year===2021),{pat:-4,tax:-22});
   let count=0;
   context.fetch=async(url, options)=>{
     count++;
@@ -43,6 +44,17 @@ vm.createContext(context);const run=s=>vm.runInContext(s,context);
   assert.match(elements.get('growthResult').innerHTML,/West Coast Paper Mills Ltd/);
   assert.match(elements.get('growthResult').innerHTML,/2026/);
   assert.ok(elements.get('growthResult').innerHTML.includes(`href="${source}"`));
+  assert.match(elements.get('growthResult').innerHTML,/Score unavailable<\/strong><small>23\/25 cells/);
+  assert.match(elements.get('growthResult').innerHTML,/Net profit growth<\/th><td data-issue="baseline"><strong>N\/A<\/strong><small>FY2021 baseline was -4 crore/);
+  assert.match(elements.get('growthResult').innerHTML,/Tax growth<\/th><td data-issue="baseline"><strong>N\/A<\/strong><small>FY2021 baseline was -22 crore/);
+  assert.match(elements.get('growthResult').innerHTML,/Operating margin<\/th><td data-band="4"><strong>4<\/strong><small>22%/);
+  assert.match(elements.get('growthResult').innerHTML,/Subtotal for scorable years/);
+  assert.doesNotMatch(elements.get('growthResult').innerHTML,/Missing means/);
+  run('renderGrowth({financials:[{year:2024,sales:100,opm:22},{year:2026,sales:130,opm:20}]},false)');
+  assert.match(elements.get('growthResult').innerHTML,/FY2025<\/th>/);
+  assert.match(elements.get('growthResult').innerHTML,/data-issue="missing"><strong>Missing<\/strong><small>Missing FY2025 observation/);
+  assert.match(elements.get('growthResult').innerHTML,/data-band="4"><strong>4<\/strong><small>20%/);
+  assert.equal(run('growth(SAMPLE.companies[0]).score'),61);
   assert.match(elements.get('trendResult').innerHTML,/Missing values for 2018/);
   assert.match(elements.get('message').textContent,/Historical prices unavailable/);
   context.fetch=async()=>({ok:false,json:async()=>({error:'Provider offline'})});

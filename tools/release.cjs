@@ -25,6 +25,16 @@ function savedVersion(db, mode) {
   const row = db.prepare('SELECT state FROM versions WHERE mode=?').get(mode);
   return row ? JSON.parse(row.state) : {};
 }
+function cacheFor(repo,local) {
+  return path.join(local,'releases',crypto.createHash('sha256').update(fs.realpathSync(repo)).digest('hex').slice(0,12));
+}
+function cachedVersion(cache,mode) {
+  const file=path.join(cache,'versions.sqlite');
+  if(!fs.existsSync(file))return null;
+  const db=new DatabaseSync(file,{readOnly:true});
+  try{db.exec('PRAGMA busy_timeout=500');return savedVersion(db,mode).active||null;}
+  finally{db.close();}
+}
 function sameDependencies(a,b){
   return ['package.json','package-lock.json'].every(file=>{
     const read=dir=>fs.existsSync(path.join(dir,file))?fs.readFileSync(path.join(dir,file),'utf8').replace(/\r\n/g,'\n'):null;
@@ -60,7 +70,7 @@ function prepare(release, source, mode, previous){
   command(process.execPath,['tests.cjs'],path.join(release,'stock-research'),{stdio:'inherit',env});
   command(process.execPath,[path.join(__dirname,'release-smoke.cjs'),release,python],release,{stdio:'inherit',env,timeout:65000});
 }
-function select({repo,cache,mode,rollback=false,testedOnly=false,checkOnly=false,verify=prepare,log=console.log}){
+function select({repo,cache,mode,rollback=false,testedOnly=false,checkOnly=false,verify=prepare,log=console.log,onIssue=()=>{}}){
   fs.mkdirSync(cache,{recursive:true});
   const db=new DatabaseSync(path.join(cache,'versions.sqlite'));
   try{
@@ -93,7 +103,7 @@ function select({repo,cache,mode,rollback=false,testedOnly=false,checkOnly=false
       target=git(repo,['rev-parse','refs/desk/available^{commit}']);
       git(repo,['merge-base','--is-ancestor',head,target]);
       if(s.active)git(repo,['merge-base','--is-ancestor',s.active.sha,target]);
-    }catch(e){log('Using the last local version. '+e.message);target=usable(s.active)?s.active.sha:head;}
+    }catch(e){onIssue('fetch');log('Using the last local version. '+e.message);target=usable(s.active)?s.active.sha:head;}
     if(usable(s.active)&&(s.active.sha===target||s.blocked===target)){db.exec('COMMIT');return s.active;}
     function stage(sha){
       const dir=path.join(cache,mode+'-'+sha.slice(0,10)+'-'+crypto.randomBytes(3).toString('hex'));
@@ -104,6 +114,7 @@ function select({repo,cache,mode,rollback=false,testedOnly=false,checkOnly=false
     let candidate;
     try{candidate=stage(target);}
     catch(e){
+      onIssue('verification');
       log('Release checks failed. '+e.message);
       if(usable(s.active)){db.exec('COMMIT');return s.active;}
       if(target===head)throw e;
@@ -118,14 +129,15 @@ function privateDirectory(){
   if(process.platform==='win32'&&fs.existsSync('C:/workspace/IndianMarketDesk-private/settings.json'))return 'C:/workspace/IndianMarketDesk-private';
   return path.join(process.env.LOCALAPPDATA||os.homedir(),'IndianMarketDesk');
 }
-function main({args=process.argv.slice(2),choose=select,launch=fork,log=console.log}={}){
+function main({args=process.argv.slice(2),choose=select,launch=fork,log=console.log,repo=process.env.DESK_CANONICAL_REPO||root}={}){
   const mode=args.includes('--mongo')||args.includes('--native-mongo')?'mongo':'sqlite';
   const local=privateDirectory();
-  const cache=path.join(local,'releases',crypto.createHash('sha256').update(fs.realpathSync(root)).digest('hex').slice(0,12));
-  const release=choose({repo:root,cache,mode,rollback:args.includes('--rollback'),testedOnly:args.includes('--launch-tested'),checkOnly:args.includes('--check')});
+  const cache=cacheFor(repo,local);
+  let issue;
+  const release=choose({repo,cache,mode,rollback:args.includes('--rollback'),testedOnly:args.includes('--launch-tested'),checkOnly:args.includes('--check'),onIssue:value=>{issue=value;}});
   log('Selected '+release.sha.slice(0,12)+' ('+mode+').');
   if(args.includes('--check')){
-    if(process.connected)process.send({type:'selected-release',revision:release.sha},()=>process.disconnect());
+    if(process.connected)process.send({type:'selected-release',revision:release.sha,issue},()=>{if(process.connected)process.disconnect();});
     return;
   }
   const file=path.join(release.dir,'market-desk','start.cjs');
@@ -146,5 +158,5 @@ function main({args=process.argv.slice(2),choose=select,launch=fork,log=console.
   child.once('error',error=>{console.error(error.message);process.exitCode=1;});
   child.once('exit',(status)=>{process.exitCode=status??1;if(process.connected)process.disconnect();});
 }
-module.exports={main,select,prepare,privateDirectory,busy};
+module.exports={main,select,prepare,privateDirectory,busy,cacheFor,cachedVersion,git};
 if(require.main===module){try{main();}catch(e){console.error(e.message);process.exitCode=1;}}

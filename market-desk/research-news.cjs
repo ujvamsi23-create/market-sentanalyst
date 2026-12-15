@@ -32,6 +32,18 @@ function digest(feed){
   for(const item of feed.items)groups[topics.findIndex(([,pattern])=>pattern.test(item.title))].items.push(item);
   return {asOf:feed.asOf,sections:groups.filter(g=>g.items.length),total:feed.items.length};
 }
+function morningDigest(date,early,final){
+  const start=Date.parse(date+'T08:00:00+05:30'),edition=start+1800000;
+  const eligible=(feed,cutoff)=>(feed?.items||[]).filter(item=>Date.parse(item.published)<=cutoff);
+  const collected=eligible(early,start),completed=eligible(final,edition);
+  const items=[...new Map([...collected,...completed].map(item=>[item.url,item])).values()]
+    .sort((a,b)=>Date.parse(b.published)-Date.parse(a.published));
+  return {...digest({asOf:new Date(final?edition:start).toISOString(),items}),
+    collectedAt:collected.length?early.fetchedAt||early.asOf:null,editionSourcesReady:!!completed.length};
+}
+function savedMorning(date,editions){
+  return morningDigest(date,editions.read(date,'collection'),editions.read(date,'news'));
+}
 function createMorningFeed(read=headlines,now=Date.now,editions){
   let day='',stages;
   async function stage(cache,key,cutoff,date){
@@ -57,11 +69,7 @@ function createMorningFeed(read=headlines,now=Date.now,editions){
     if(time<start)return {...digest(await read(time)),phase:'preview',collectedAt:null};
     const early=await stage(cache,'collection',start,date);
     const final=time>=edition?await stage(cache,'edition',edition,date):null;
-    const items=[...new Map([...(early?.items||[]),...(final?.items||[])].map(n=>[n.url,n])).values()]
-      .sort((a,b)=>Date.parse(b.published)-Date.parse(a.published));
-    return {...digest({asOf:new Date(final?edition:start).toISOString(),items}),
-      phase:time>=edition?'edition':'collection',collectedAt:early?.items.length?early.fetchedAt||early.asOf:null,
-      editionSourcesReady:!!final?.items.length};
+    return {...morningDigest(date,early,final),phase:time>=edition?'edition':'collection'};
   }
   function tick(){
     const time=now(),mins=new Date(time+19800000).toISOString().slice(11,16);
@@ -70,4 +78,4 @@ function createMorningFeed(read=headlines,now=Date.now,editions){
   return {opening,tick};
 }
 const morning=createMorningFeed();
-module.exports={headlines,macroHeadlines,openingDigest:morning.opening,tickMorning:morning.tick,createMorningFeed};
+module.exports={headlines,macroHeadlines,openingDigest:morning.opening,tickMorning:morning.tick,createMorningFeed,savedMorning};

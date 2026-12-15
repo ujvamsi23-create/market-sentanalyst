@@ -81,11 +81,20 @@ async function notebook(){
      if(book.entries.length>=1000)fail(400,'This account has 1,000 entries. Export or remove older entries.');
      book.entries.unshift({id:crypto.randomUUID(),kind:v.kind,symbol:v.symbol,...(['fund','stock'].includes(v.instrument)?{instrument:v.instrument}:{}),note:v.note,when:Date.now()});
    }else if(action==='remove'){book.entries=book.entries.filter(e=>e.id!==v.id);}
-   else if(action==='holding'){
-     if(typeof v.holding!=='boolean'||typeof v.id!=='string')fail(400,'Choose whether you hold this instrument.');
+   else if(action==='holding'||action==='position'){
+     if((action==='holding'&&typeof v.holding!=='boolean')||typeof v.id!=='string')fail(400,'Choose whether you hold this instrument.');
      const entry=book.entries.find(e=>e.id===v.id&&e.kind==='Watchlist');
      if(!entry)fail(404,'Watchlist entry not found.');
-     entry.holding=v.holding;
+     if(action==='holding')entry.holding=v.holding;
+     else{
+       const fund=entry.instrument?entry.instrument==='fund':/^\d{5,7}$/.test(entry.symbol);
+       const {quantity,unitCost}=v;
+       const valid=value=>value===null||(typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=1e12);
+       if(!valid(quantity)||!valid(unitCost)||(quantity!==null&&!fund&&!Number.isInteger(quantity)))fail(400,
+         'Enter positive quantities and average costs. Equity quantities must be whole shares.');
+       if(quantity===null&&unitCost===null)delete entry.position;
+       else{entry.holding=true;entry.position={quantity,unitCost};}
+     }
    }
    else if(action==='preference'){if(!['Morning','AIDesk','Stocks','Funds','Swing','Options','Watchlist','Notebook','Scorer','Account'].includes(v.home))fail(400,'Unknown section.');book.home=v.home;}
    else fail(404,'Unknown notebook action.');

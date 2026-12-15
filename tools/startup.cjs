@@ -5,7 +5,7 @@ const path = require('node:path');
 const {fork, spawn, spawnSync} = require('node:child_process');
 const {DatabaseSync} = require('node:sqlite');
 const {setTimeout: sleep} = require('node:timers/promises');
-const {privateDirectory,busy} = require('./release.cjs');
+const {privateDirectory,busy,cacheFor,cachedVersion,git} = require('./release.cjs');
 
 const repo = path.resolve(__dirname, '..');
 const windows = process.platform === 'win32';
@@ -106,6 +106,42 @@ function retryDelay(failures) {
   return 15000 * 2 ** Math.min(failures, 4);
 }
 
+function launchMode(config) {
+  return config.mode==='auto'?(read(path.join(config.private,'running.json'))?.database==='mongo'?'--mongo':'--offline'):config.mode;
+}
+
+function verifiedSupervisor(canonical, config) {
+  const cache=cacheFor(canonical,config.private);
+  const candidate=cachedVersion(cache,launchMode(config)==='--offline'?'sqlite':'mongo');
+  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate?.sha))return null;
+  const base=git(canonical,['rev-parse','HEAD^{commit}']);
+  if(candidate.sha===base)return null;
+  git(canonical,['merge-base','--is-ancestor',base,candidate.sha]);
+  const directory=fs.realpathSync(candidate.dir);
+  if(path.dirname(directory)!==fs.realpathSync(cache)||
+    git(directory,['rev-parse','HEAD^{commit}'])!==candidate.sha||
+    git(directory,['status','--porcelain','--untracked-files=all','--','tools']))return null;
+  const file=path.join(directory,'tools','startup.cjs');
+  if(!fs.existsSync(file)||fs.realpathSync(file)!==file)return null;
+  return {file,revision:candidate.sha};
+}
+
+function runSupervisor() {
+  const config=read(configFile);
+  if(!config)return;
+  try{
+    const candidate=verifiedSupervisor(repo,config);
+    if(candidate){
+      const next=require(candidate.file);
+      if(next.supervisorProtocol===1){
+        fs.appendFileSync(logFile,`${new Date().toISOString()} Using verified supervisor ${candidate.revision.slice(0,12)}.\n`,{mode:0o600});
+        return next.supervise({config,canonical:repo});
+      }
+    }
+  }catch(error){fs.appendFileSync(logFile,`${new Date().toISOString()} Retaining canonical supervisor: ${error.message}\n`,{mode:0o600});}
+  return supervise({config,canonical:repo});
+}
+
 function eligibleUpdate(child, ownedPid, check, candidate) {
   return Boolean(child?.connected && check?.healthy && ownedPid === check.running.pid &&
     check.revision && candidate && candidate !== check.revision);
@@ -134,13 +170,13 @@ function requestUpdate(child, id, timeout=3500) {
   });
 }
 
-async function supervise() {
-  const config = read(configFile);
+async function supervise({config=read(configFile),canonical=repo}={}) {
   if (!config) return;
   const log = new DatabaseSync(path.join(state, 'supervisor.sqlite'));
   try { log.exec('BEGIN IMMEDIATE'); } catch (error) { log.close(); if (busy(error)) return; throw error; }
   let child, failures = 0, unhealthy = 0, stop = false, gatewayPid, checkingRelease = false, recovering = false;
   let candidate, launchTested = false, updateId = 0, updateInProgress = false;
+  let releaseIssue;
   let nextReleaseCheck = Date.now() + 600_000;
   let nextActivation = 0;
   const shutdown = () => { stop = true; if (child?.connected) child.disconnect(); };
@@ -161,7 +197,7 @@ async function supervise() {
   function background(file, args, env, done) {
     const output = fs.openSync(logFile, 'a', 0o600);
     try {
-      const childProcess = spawn(process.execPath, [path.join(__dirname, file), ...args], {cwd: repo, windowsHide: true, env, stdio: ['ignore', output, output]});
+      const childProcess = spawn(process.execPath, [path.join(__dirname, file), ...args], {cwd: canonical, windowsHide: true, env, stdio: ['ignore', output, output]});
       childProcess.once('close', done);
       childProcess.once('error', error => report(`Unable to start ${file}: ${error.message}`));
     } finally { fs.closeSync(output); }
@@ -169,23 +205,27 @@ async function supervise() {
   function checkRelease(mode, env) {
     const output=fs.openSync(logFile,'a',0o600);
     try {
-      const checker=fork(path.join(__dirname,'release.cjs'),[mode,'--check'],{cwd:repo,windowsHide:true,env,stdio:['ignore',output,output,'ipc']});
-      checker.on('message',message=>{if(message?.type==='selected-release')candidate=message.revision;});
+      const checker=fork(path.join(__dirname,'release.cjs'),[mode,'--check'],{cwd:canonical,windowsHide:true,env,stdio:['ignore',output,output,'ipc']});
+      checker.on('message',message=>{
+        if(message?.type!=='selected-release')return;
+        candidate=message.revision;
+        releaseIssue=message.issue;
+      });
       checker.once('error',error=>report(`Release check failed: ${error.message}`));
       checker.once('close',code=>{
         checkingRelease=false;
+        if(code!==0)releaseIssue='interrupted';
         nextReleaseCheck=Date.now()+(code===0?30*60_000:60_000);
       });
     } finally {fs.closeSync(output);}
   }
   const env = {...process.env, PATH: config.path || process.env.PATH, DESK_PRIVATE: config.private, DESK_PORT: config.port,
-    DESK_MANAGED:'1',GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never', PIP_NO_INPUT: '1', NODE_NO_WARNINGS: '1'};
+    DESK_MANAGED:'1',DESK_CANONICAL_REPO:canonical,GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never', PIP_NO_INPUT: '1', NODE_NO_WARNINGS: '1'};
   for (const key of ['DESK_PYTHON', 'DESK_MONGOD']) if (config[key]) env[key] = config[key];
   try {
     while (!stop && fs.existsSync(configFile)) {
       const check = await health(config.private);
-      const prior = read(path.join(config.private, 'running.json'));
-      const mode = config.mode === 'auto' ? (prior?.database === 'mongo' ? '--mongo' : '--offline') : config.mode;
+      const mode=launchMode(config);
       if (!recovering) {
         recovering = true;
         background('recovery.cjs', ['run'], env, () => { recovering = false; });
@@ -193,7 +233,10 @@ async function supervise() {
       if (check?.healthy) {
         failures = 0;
         unhealthy = 0;
-        status('ready',checkingRelease?'Checking for a tested release.':candidate&&candidate!==check.revision?'A tested update is waiting for an idle window.':'Gateway ready.');
+        const updateStatus={fetch:'The source could not be refreshed. The last tested release is available.',
+          verification:'An update did not pass verification. The last tested release remains available.',
+          interrupted:'The release check was interrupted and will retry.'};
+        status('ready',checkingRelease?'Checking for a tested release.':candidate&&candidate!==check.revision?'A tested update is waiting for an idle window.':updateStatus[releaseIssue]||'Gateway ready.');
         if (!checkingRelease && Date.now() >= nextReleaseCheck) {
           checkingRelease = true;
           checkRelease(mode,env);
@@ -223,7 +266,7 @@ async function supervise() {
       updateInProgress=false;
       const started = Date.now();
       const output = fs.openSync(logFile, 'a', 0o600);
-      try { child = fork(path.join(__dirname, 'release.cjs'), launchTested?[mode,'--launch-tested']:[mode], {cwd: repo, windowsHide: true, env, stdio: ['ignore', output, output, 'ipc']}); }
+      try { child = fork(path.join(__dirname, 'release.cjs'), launchTested?[mode,'--launch-tested']:[mode], {cwd: canonical, windowsHide: true, env, stdio: ['ignore', output, output, 'ipc']}); }
       finally { fs.closeSync(output); }
       launchTested=false;
       child.on('message', message => { if(message.type==='gateway-started')gatewayPid=message.gatewayPid; });
@@ -250,7 +293,7 @@ async function supervise() {
 
 async function main([action, ...args]) {
   if (!windows && process.platform !== 'darwin') throw Error('Login startup is supported on Windows and macOS.');
-  if (action === 'run') return supervise();
+  if (action === 'run') return runSupervisor();
   if (action === 'install') {
     const config = configuration(args, read(configFile));
     fs.mkdirSync(state, {recursive: true, mode: 0o700});
@@ -278,5 +321,5 @@ async function main([action, ...args]) {
   } else throw Error('Usage: node tools/startup.cjs install|status|start|remove [--offline|--native-mongo|--mongo] [--private PATH] [--port PORT]');
 }
 
-module.exports = {configuration, retryDelay, health, eligibleUpdate, requestUpdate};
+module.exports = {configuration, retryDelay, health, eligibleUpdate, requestUpdate, verifiedSupervisor, supervise, supervisorProtocol:1};
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });

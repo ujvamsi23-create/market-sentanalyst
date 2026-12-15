@@ -99,6 +99,19 @@ function companyHeadlines(items,now,symbol,name){
   }).slice(0,2).map(({title,publisher,published,url})=>({title,publisher,published,url}));
 }
 
+function valuePosition(position,observation,today){
+  const positive=value=>Number.isFinite(value)&&value>0?value:null;
+  const quantity=positive(position?.quantity),unitCost=positive(position?.unitCost);
+  if(quantity===null&&unitCost===null)return null;
+  const age=(Date.parse(today)-Date.parse(observation?.date))/dayMs;
+  const price=Number.isFinite(age)&&age>=0?positive(observation.close):null;
+  const value=price!==null&&quantity!==null?price*quantity:null;
+  const cost=unitCost!==null&&quantity!==null?unitCost*quantity:null;
+  return {quantity,unitCost,price,valuedOn:price!==null?observation.date:null,stale:price!==null&&age>7,
+    value,cost,pnl:value!==null&&cost!==null?value-cost:null,
+    pnlPct:unitCost!==null&&price!==null?round(100*(price/unitCost-1)):null};
+}
+
 function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,cache=new Map(),macro=[],headlines=[],companies=large.companies,now=Date.now()}={}){
   const today=istDay(now), instruments=new Map();
   for(const entry of entries){
@@ -168,7 +181,8 @@ function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,ca
         risk:'Verify one-off items, cash conversion and whether the next filing changes the trend.',
         invalidation:'Reassess when a newer comparable filing explains or reverses the decline.'};
     }
-    return {symbol,kind,name:metadata?.name||entry.note||symbol,holding,exposure,company,news,macroEvidence,...decision,
+    const position=holding?valuePosition(entry.position,last,today):null;
+    return {symbol,kind,name:metadata?.name||entry.note||symbol,holding,position,exposure,company,news,macroEvidence,...decision,
       evidence:last?{date:last.date,close:last.close,move,rsi:kind==='stock'?round(last.rsi):null,source:series.source,url:series.url}:null};
   }).sort((a,b)=>b.priority-a.priority||a.symbol.localeCompare(b.symbol)||a.kind.localeCompare(b.kind));
 }
@@ -217,6 +231,7 @@ function decisionBrief(items,asOf){
   const compact=items.slice(0,4).map(row=>({
     symbol:row.symbol,kind:row.kind,holding:row.holding,exposure:row.exposure,reason:row.reason,
     risk:row.risk,reassessWhen:row.invalidation,
+    position:row.position?.valuedOn?{date:row.position.valuedOn,stale:row.position.stale,pnlPct:row.position.pnlPct}:null,
     observation:row.evidence&&{date:row.evidence.date,close:row.evidence.close,periodChangePct:row.evidence.move,rsi:row.evidence.rsi},
     company:row.company&&{year:row.company.year,asOf:row.company.asOf,salesChange:row.company.salesChange,
       profitChange:row.company.profitChange,roce:row.company.roce,stale:row.company.stale},
@@ -227,8 +242,8 @@ function decisionBrief(items,asOf){
     {title:row.symbol+' annual company evidence',url:row.company?.url},
     ...[...row.news,...row.macroEvidence].slice(0,2)
   ].filter(source=>source.url));
-  const prompt='At '+asOf+', give a concise ranked research review for this local account. Follow the supplied order and use each exact symbol as the section heading. State whether it is a holding or watchlist candidate. Give a conditional next step for each, name the main risk and when to reassess. Use only supplied dated evidence. A headline is a lead; describe material impact conditionally. Never infer position size, cost basis, weights, or trading intent. Write at most 55 words per section. Observations: '+JSON.stringify(compact);
+  const prompt='At '+asOf+', give a concise ranked research review for this local account. Follow the supplied order and use each exact symbol as the section heading. State whether it is a holding or watchlist candidate. Give a conditional next step for each, name the main risk and when to reassess. Use only supplied dated evidence. A headline is a lead; describe material impact conditionally. A supplied position return is an unrealized percentage at its stated observation date. Never infer position size, cost basis, weights, or trading intent. Write at most 55 words per section. Observations: '+JSON.stringify(compact);
   return {prompt,sources,scope:compact.map(row=>row.symbol)};
 }
 
-module.exports={rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief};
+module.exports={rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief,valuePosition};

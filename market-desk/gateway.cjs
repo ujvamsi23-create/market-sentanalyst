@@ -83,7 +83,12 @@ function gateway(services,mode){
   research.forget(token(req));
   res.cookie('desk_sid',t,{httpOnly:true,sameSite:'strict',path:'/',...(req.body.remember===true?{maxAge:account.expires-Date.now()}:{})});res.json(account);
  }));
- app.use(['/api','/scorer'],(req,res,next)=>services.identity.call('me',{token:token(req)}).then(user=>{req.user=user;updateGate.activity();next();},next));
+ app.use(['/api','/scorer'],(req,res,next)=>services.identity.call('me',{token:token(req)}).then(user=>{
+  req.user=user;
+  // Drain scheduled reads before restarting, without extending the idle timer.
+  if(req.method!=='GET'||req.get('X-Desk-Poll')!=='1')updateGate.activity();
+  next();
+ },next));
  app.get('/api/instruments',api(async(req,res)=>res.json(directory.find(req.query))));
  app.get('/api/research/fund-comparison', (req,res)=>res.json(fundComparison.tick()));
  app.post('/api/research/fund-comparison/refresh',(req,res)=>res.json(fundComparison.refresh()));
@@ -175,7 +180,7 @@ function gateway(services,mode){
  }));
  app.get('/api/research/shortlist',api(async(req,res)=>res.json(await require('./equity-research.cjs').shortlist(services))));
  app.get('/api/book',api(async(req,res)=>res.json(await services.notebook.call('list',{owner:req.user.username}))));
- for(const action of ['save','remove','holding','preference'])app.post('/api/book/'+action,api(async(req,res)=>{
+ for(const action of ['save','remove','holding','position','preference'])app.post('/api/book/'+action,api(async(req,res)=>{
   if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
   res.json(await services.notebook.call(action,{...req.body,owner:req.user.username}));
  }));

@@ -5,7 +5,7 @@ const path = require('node:path');
 const {spawn} = require('node:child_process');
 const {DatabaseSync} = require('node:sqlite');
 
-const workspace = path.resolve(__dirname, '..');
+const workspace = process.env.DESK_CANONICAL_REPO || path.resolve(__dirname, '..');
 const codexHome = path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
 const directory = path.join(codexHome, 'parallax-recovery');
 const database = path.join(directory, 'jobs.sqlite');

@@ -7,7 +7,7 @@ async function migrate(privateDir,cfg){
  try{
   for(const role of roles){
    const name='desk_'+role,uri='mongodb://'+role+':'+encodeURIComponent(cfg[role])+'@127.0.0.1:'+cfg.mongoPort+'/'+name;
-   const client=new MongoClient(uri,{serverSelectionTimeoutMS:6000}),db=client.db(name);
+   const client=new MongoClient(uri,{serverSelectionTimeoutMS:15000}),db=client.db(name);
    const target={role,client,records:db.collection('records'),marker:db.collection('migration')};targets.push(target);
    await client.connect();target.state=await target.marker.findOne({_id:'sqlite-v1'});
    if(!target.state&&await target.records.findOne({},{projection:{_id:1}})){

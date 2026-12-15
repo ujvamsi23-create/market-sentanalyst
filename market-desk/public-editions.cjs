@@ -30,11 +30,16 @@ function createPublicEditions(directory) {
     }
   }
   const read = (day, kind) => entries[day]?.[kind] || null;
+  function unfinished(today) {
+    const earliest = new Date(Date.parse(today) - 3 * 86400000).toISOString().slice(0,10);
+    return Object.keys(entries).sort().reverse().filter(day =>
+      day >= earliest && day < today && !entries[day].edition && entries[day].news?.items?.length);
+  }
   function list(today) {
     return Object.keys(entries).sort().reverse().filter(day => day <= today && (entries[day].edition || entries[day].patternReport))
       .map(day => ({day, edition: read(day, 'edition'), patternReport: read(day, 'patternReport')}));
   }
-  return {read, put, list};
+  return {read, put, list, unfinished};
 }
 
 module.exports = {createPublicEditions};

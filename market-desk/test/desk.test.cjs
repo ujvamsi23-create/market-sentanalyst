@@ -72,6 +72,10 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
  assert.equal((await request('/api/book/holding',{id,holding:'true'},aCookie)).status,400);
  const concurrent=await Promise.all([request('/api/book/holding',{id,holding:true},aCookie),request('/api/book/preference',{home:'AIDesk'},aCookie)]);
  assert.ok(concurrent.every(r=>r.status===200));
+ assert.equal((await request('/api/book/position',{id,quantity:2.5,unitCost:150},aCookie)).status,400);
+ assert.equal((await request('/api/book/position',{id,quantity:2,unitCost:150},bCookie)).status,404);
+ const position=await request('/api/book/position',{id,quantity:8,unitCost:150},aCookie);
+ assert.deepEqual(position.body.entries.find(e=>e.id===id).position,{quantity:8,unitCost:150});
  const held=(await request('/api/book',null,aCookie)).body;
  assert.equal(held.home,'AIDesk');assert.equal(held.entries.find(e=>e.id===id).holding,true);
  assert.equal((await request('/api/ai/decision-desk',null,aCookie,{'X-Desk-User':'bob'})).status,409);
@@ -86,7 +90,7 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
  assert.match((await request('/scorer/api/score',{symbol:'invalid/ticker'},aCookie,{'X-Research-Token':scorerStatus.csrfToken})).body.error,/Invalid NSE ticker/);
  const next=await request('/api/login',cred);assert.equal(next.body.previousLogin,a.body.login);const newer=next.cookie.split(';')[0];
  workers.identity.close();workers.notebook.close();await new Promise(r=>setTimeout(r,200));start('identity');start('notebook');await wait();
- assert.equal((await request('/api/me',null,newer)).body.username,'alice');const recovered=(await request('/api/book',null,newer)).body;assert.equal(recovered.home,'Swing');assert.equal(recovered.entries.find(e=>e.kind==='Journal').note,'test-only thesis');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').symbol,'INFY');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').holding,true);
+ assert.equal((await request('/api/me',null,newer)).body.username,'alice');const recovered=(await request('/api/book',null,newer)).body;assert.equal(recovered.home,'Swing');assert.equal(recovered.entries.find(e=>e.kind==='Journal').note,'test-only thesis');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').symbol,'INFY');assert.equal(recovered.entries.find(e=>e.kind==='Watchlist').holding,true);assert.deepEqual(recovered.entries.find(e=>e.kind==='Watchlist').position,{quantity:8,unitCost:150});
  assert.equal((await request('/api/revoke',{},newer)).status,200);assert.equal((await request('/api/me',null,aCookie)).status,401);assert.equal((await request('/api/me',null,newer)).status,401);
  assert.equal((await request('/api/logout',{},bCookie)).status,200);assert.equal((await request('/api/me',null,bCookie)).status,401);
 });
@@ -137,4 +141,18 @@ test('A local ranked review bundles dated company facts and news while omitting 
   assert.match(result.prompt,/"holding":true/);
   assert.doesNotMatch(result.prompt,/PRIVATE-THESIS|Unrelated title/);
   assert.ok(result.sources.some(s=>s.url==='https://example.com/filing'));
+});
+
+test('Portfolio valuation preserves observation dates, optional cost basis and private local model scope',()=>{
+ const {valuePosition,decisionBrief}=require('../decision-desk.cjs');
+ const observation={date:'2026-12-01',close:150};
+ const position=valuePosition({quantity:2.5,unitCost:120},observation,'2026-12-14');
+ assert.deepEqual(position,{quantity:2.5,unitCost:120,price:150,valuedOn:'2026-12-01',stale:true,value:375,cost:300,pnl:75,pnlPct:25});
+ assert.equal(valuePosition({quantity:2},observation,'2026-12-02').pnl,null);
+ assert.equal(valuePosition({unitCost:120},observation,'2026-12-02').value,null);
+ assert.equal(valuePosition({quantity:2,unitCost:120},observation,'2026-11-30').value,null);
+ assert.equal(valuePosition(undefined,observation,'2026-12-02'),null);
+ const report=decisionBrief([{symbol:'TCS',kind:'stock',holding:true,position,news:[],macroEvidence:[]}],'2026-12-14');
+ assert.match(report.prompt,/"pnlPct":25/);
+ assert.doesNotMatch(report.prompt,/"quantity"|"unitCost"|"cost":300/);
 });

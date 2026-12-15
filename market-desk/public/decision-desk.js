@@ -12,6 +12,17 @@ const DecisionDesk=(()=>{
     const evidence=ev?h('span',null,ev.date+' · '+(item.kind==='fund'?'NAV':'Close')+' '+inr(ev.close,item.kind),
       ev.move!==null?' · 20-session change '+number(ev.move)+'%':null,ev.rsi!==null?' · RSI '+number(ev.rsi):null,
       ev.source&&h(React.Fragment,null,' · ',link(ev.source,ev.url))):'No dated observation saved';
+    const position=item.position;
+    const money=value=>value==null?'Unavailable':'₹'+number(value);
+    const holding=item.holding?h('div',{className:'decision-position'},position?
+      h(React.Fragment,null,
+        h('span',null,'Quantity '+(position.quantity===null?'unavailable':number(position.quantity,8))+
+          ' · Average cost '+money(position.unitCost)),
+        h('span',null,'Value '+money(position.value)+' · Cost basis '+money(position.cost)),
+        h('span',null,'Unrealized P/L ',h('strong',{className:position.pnl===null?'':position.pnl<0?'negative':'positive'},money(position.pnl)),
+          position.pnlPct===null?'':' · '+number(position.pnlPct)+'%',
+          position.valuedOn?' · '+position.valuedOn+(position.stale?' · older observation':''):' · No dated price')):
+      'Position details are optional. Add them in Watchlist.'):null;
     const facts=item.company;
     const percent=value=>value===null?'unavailable':number(value)+'%';
     const company=facts?h('span',null,'FY '+facts.year+' · sales YoY '+percent(facts.salesChange)+' · profit YoY '+percent(facts.profitChange)+
@@ -23,7 +34,7 @@ const DecisionDesk=(()=>{
         h('h3',null,item.name),h('div',{className:'muted'},item.symbol+(item.exposure?' · '+item.exposure:''))),
         button('Open',()=>inspect(item.symbol,item.kind),'pill',{'aria-label':'Open '+item.symbol})),
       h('strong',{className:'decision-action'},item.action),
-      h('dl',null,labeled('Reason',item.reason),labeled('Market data',evidence),company&&labeled('Company data',company),labeled('Risk',item.risk),labeled('Reassess when',item.invalidation)),
+      h('dl',null,labeled('Reason',item.reason),labeled('Market data',evidence),company&&labeled('Company data',company),holding&&labeled('Position',holding),labeled('Risk',item.risk),labeled('Reassess when',item.invalidation)),
       news.length>0&&h('ul',{className:'decision-sources','aria-label':'Related public news'},news.map(n=>head(n.title,n.publisher,n.published,n.url))));
   }
   function Driver({item}){
@@ -65,6 +76,8 @@ const DecisionDesk=(()=>{
     }
     const shown=(data?.items||[]).map((item,index)=>({item,index}))
       .filter(({item})=>filter==='All'||item.holding===(filter==='Holdings'));
+    const held=(data?.items||[]).filter(item=>item.holding);
+    const valued=held.filter(item=>item.position?.value!=null).length;
     return h('div',{className:'decision-desk'},
       h('section',{'aria-labelledby':'decision-queue'},h('header',{className:'decision-heading'},
         h('div',null,h('h2',{id:'decision-queue'},'Research priorities'),
@@ -76,6 +89,7 @@ const DecisionDesk=(()=>{
         data&&(data.items.length?
           h(React.Fragment,null,h('div',{className:'tools',role:'group','aria-label':'Filter priorities'},
             ['All','Holdings','Watchlist'].map(label=>button(label,()=>setFilter(label),'pill',{key:label,'aria-pressed':filter===label}))),
+            filter==='Holdings'&&h('small',{className:'muted'},held.length+' holdings · '+valued+' with dated valuations. Unrealized results use your average cost and exclude fees and taxes.'),
             shown.length?h('ol',{className:'decision-rows'},shown.map(({item,index})=>h(Row,{key:item.kind+':'+item.symbol,item,index,inspect}))):
               h('p',{className:'muted'},'No instruments match this filter.')):
           h('p',{className:'muted'},'Add equities or funds in Watchlist. Mark an instrument as held to prioritize its risk checks.')),

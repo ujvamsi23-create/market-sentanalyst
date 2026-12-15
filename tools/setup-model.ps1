@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([ValidateSet('qwen3.5:0.8b','qwen3.5:2b','qwen3.5:4b')][string]$Model = 'qwen3.5:4b')
+param(
+    [ValidateSet('qwen3.5:0.8b','qwen3.5:2b','qwen3.5:4b')][string]$Model = 'qwen3.5:4b',
+    [switch]$IfNeeded
+)
 
 $ErrorActionPreference = 'Stop'
 $env:OLLAMA_NO_CLOUD = '1'
@@ -61,19 +64,27 @@ if ($existingServer -and $configChanged) {
     Write-Warning 'Quit and reopen the running Ollama application to apply its new local-only setting.'
 }
 
-& $ollama pull $model
-if ($LASTEXITCODE -ne 0) { throw "The download was interrupted. Rerun this script to install $model." }
-& $ollama show $model
-if ($LASTEXITCODE -ne 0) { throw "Ollama did not confirm that $model is installed." }
+$target = if ($Model -eq 'qwen3.5:4b') { 'parallax-research' } else { $Model }
+$installed = (Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 5).models.name
+if ($IfNeeded -and ($target -in $installed -or "${target}:latest" -in $installed)) {
+    Write-Output "$target is available at http://127.0.0.1:11434."
+    return
+}
+if ($Model -notin $installed) {
+    & $ollama pull $Model
+    if ($LASTEXITCODE -ne 0) { throw "The download was interrupted. Rerun this script to install $Model." }
+}
+& $ollama show $Model
+if ($LASTEXITCODE -ne 0) { throw "Ollama did not confirm that $Model is installed." }
 if ($model -eq 'qwen3.5:4b') {
     & $ollama create parallax-research -f (Join-Path $PSScriptRoot 'Parallax.Modelfile')
     if ($LASTEXITCODE -ne 0) { throw 'Ollama did not create the parallax-research preset.' }
     & $ollama show parallax-research
     if ($LASTEXITCODE -ne 0) { throw 'Ollama did not confirm the parallax-research preset.' }
 }
-$target = if ($model -eq 'qwen3.5:4b') { 'parallax-research' } else { $model }
 $node = Get-Command 'node.exe' -CommandType Application -ErrorAction SilentlyContinue
-if (!$node) { throw 'Node.js 22 or newer is required to verify the native Ollama runner.' }
-& $node.Source (Join-Path $PSScriptRoot 'model-smoke.cjs') $target
+$nodePath = if ($node) { $node.Source } else { Join-Path $env:ProgramFiles 'nodejs\node.exe' }
+if (![IO.File]::Exists($nodePath)) { throw 'Node.js 22 or newer is required to verify the native Ollama runner.' }
+& $nodePath (Join-Path $PSScriptRoot 'model-smoke.cjs') $target
 if ($LASTEXITCODE -ne 0) { throw 'The files are installed, but the native runner did not pass inference.' }
 Write-Output "$target passed local inference at http://127.0.0.1:11434."

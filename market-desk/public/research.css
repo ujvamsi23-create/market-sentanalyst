@@ -1,4 +1,17 @@
 .rail {overflow-y:auto; scrollbar-width:thin}
+.index-links {font-size:13px; margin-top:5px;overflow-wrap:anywhere}
+.index-tile .index-tools {display:inline-flex;margin:8px 12px 0 0}
+@media(max-width:720px) {
+  .shell .indices {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
+  .indices .index-tile {padding:12px}
+  .indices .index-title {display:block}
+  .indices .index-title h3 {font-size:20px}
+  .indices .index-title span {font-size:12px}
+  .indices .index-tile>strong {display:block;font-size:26px}
+  .indices .index-tools {display:flex;margin:6px 0;gap:3px}
+  .indices .index-tools button {flex:1;padding:5px 1px}
+  .indices .index-tile svg {height:46px}
+}
 .rail-brief {margin:10px 3px;padding:14px;border:1px solid #65503f;border-radius:8px;background:radial-gradient(ellipse at 95% 0%,#633c31,transparent 70%),#201d23}
 .rail-brief>small,.index-tile small,.news-item small,.profile-metrics small {font:12px/1.5 var(--mono);color:var(--mute)}
 .rail-brief>small {color:#ffbc8c;letter-spacing:.08em}

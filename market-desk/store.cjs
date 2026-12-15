@@ -10,7 +10,7 @@ async function openStore(name) {
     const port = Number(process.env.DESK_MONGO_PORT);
     const dbname = 'desk_' + name;
     const secret = encodeURIComponent(process.env.DESK_DB_PASSWORD);
-    const client = new MongoClient('mongodb://' + name + ':' + secret + '@127.0.0.1:' + port + '/' + dbname, {serverSelectionTimeoutMS:6000});
+    const client = new MongoClient('mongodb://' + name + ':' + secret + '@127.0.0.1:' + port + '/' + dbname, {serverSelectionTimeoutMS:15000});
     await client.connect();
     const collection = client.db(dbname).collection('records');
     return {

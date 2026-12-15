@@ -24,6 +24,8 @@ const iconPaths = {
   Watchlist:'m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z',
   Options:'M3 20h18M4 16h5l7-10h4',Notebook:'M5 4h14v16H5zM3 8h4m-4 4h4m-4 4h4m3-7h6m-6 4h5',
   Account:'M4 5h16v13H4zM7 9l2 2-2 2m4 0h4M9 21h6', user:'M15.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M5 20v-2a7 5 0 0 1 14 0v2',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+  menu:'M3 5h18M3 12h18M3 19h18',
   lock:'M6 10h12v10H6zM8 10V7a4 4 0 0 1 8 0v3'
 };
 function Icon({name}){
@@ -32,23 +34,48 @@ function Icon({name}){
 function Brand(){
   return h('span',{className:'brand'},h('span',{className:'brand-mark','aria-hidden':true}),'PARALLAX');
 }
-function Header({user}){
+function QuickSearch({inspect,close}){
+  const dialog=ref(null),[kind,setKind]=state('stock');
+  effect(()=>{dialog.current.showModal();},[]);
+  effect(()=>{dialog.current.querySelector('input')?.focus();},[kind]);
+  function pick(row){
+    dialog.current.close();
+    inspect(row.code,kind);
+  }
+  return h('dialog',{ref:dialog,className:'quick-search','aria-labelledby':'quick-title',onClose:close},
+    h('header',null,h('h2',{id:'quick-title'},'Search markets'),button('Close',()=>dialog.current.close(),'pill')),
+    h('div',{className:'tools'},['stock','fund'].map(k=>button(k==='stock'?'Equities':'Mutual funds',()=>setKind(k),'pill',{key:k,'aria-pressed':kind===k}))),
+    h(InstrumentPicker,{key:kind,kind,filters:kind==='fund',label:kind==='stock'?'Company or NSE ticker':'Scheme or AMFI code',onPick:pick}));
+}
+function Header({user,onSearch,onAccount}){
   const [now,setNow]=state(()=>new Date());
   effect(()=>{const id=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(id);},[]);
   const clock=now.toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
-  return h('header',{className:'mast'},h(Brand),h('div',{className:'mast-meta'},user&&h(ReleaseNotice,{user,key:user.username}),h('time',{dateTime:now.toISOString()},clock+' IST'),h('span',{className:'user-chip'},h(Icon,{name:user?'user':'lock'}),user?user.username:'Local terminal')));
+  return h('header',{className:'mast'},h(Brand),
+    user&&h('button',{type:'button',className:'search-trigger',onClick:onSearch,'aria-label':'Search stocks and funds','aria-haspopup':'dialog'},
+      h(Icon,{name:'search'}),h('span',null,'Search stocks and funds'),h('kbd',null,/Mac/.test(navigator.platform)?'⌘ K':'Ctrl K')),
+    h('div',{className:'mast-meta'},user&&h(ReleaseNotice,{user,key:user.username}),h('time',{dateTime:now.toISOString()},clock+' IST'),
+      user?h('button',{type:'button',className:'user-chip','aria-label':'Account settings for '+user.username,onClick:onAccount},h(Icon,{name:'user'}),h('span',null,user.username)):
+        h('span',{className:'user-chip'},h(Icon,{name:'lock'}),'Local terminal')));
 }
 function Rail({tab,onTab}){
+  const [expanded,toggle]=state(false);
+  effect(()=>toggle(false),[tab]);
+  function visit(section){toggle(false);onTab(section);}
   return h('aside',{className:'rail'},h('div',{className:'rail-label'},'Workspace'),
-    h('nav',{className:'work-nav','aria-label':'Research sections'},tabs.map(t=>h('button',{type:'button',className:'navitem',key:t,'aria-current':tab===t?'page':undefined,onClick:()=>onTab(t)},h(Icon,{name:t}),sections[t][0]))),
-    h(Research.RailBrief,{onOpen:()=>onTab('Morning')}),h('details',{className:'rail-more'},h('summary',null,'More tools'),button('Scenario calculator',()=>onTab('Calculator'),'pill')),h('div',{className:'rail-id'},'INR / Asia Kolkata'));
+    h('button',{type:'button',className:'mobile-menu','aria-expanded':expanded,'aria-controls':'work-nav',onClick:()=>toggle(!expanded)},h(Icon,{name:'menu'}),expanded?'Close menu':'All sections'),
+    h('nav',{id:'work-nav',className:'work-nav','aria-label':'Research sections'},tabs.map(t=>h('button',{type:'button',className:'navitem',key:t,'aria-current':tab===t?'page':undefined,onClick:()=>visit(t)},h(Icon,{name:t}),sections[t][0]))),
+    h('details',{className:'rail-more'},h('summary',null,'More tools'),button('Scenario calculator',()=>visit('Calculator'),'pill')),
+    h(Research.RailBrief,{onOpen:()=>visit('Morning')}));
 }
 const fmt=x=>x==null?'—':Number.isFinite(x)?new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(x):'Unbounded';
 const navFmt=x=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:5}).format(x);
 const when=x=>x?new Date(x).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST':'First sign-in';
 const dateLabel=x=>x?.includes('T')?when(x):x;
-async function api(url,body,owner){
- const res=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...(owner?{'X-Desk-User':owner}:{})},body:JSON.stringify(body)});
+async function api(url,body,owner,poll=false){
+ const read=poll?{headers:{'X-Desk-Poll':'1'}}:{};
+ const res=await fetch(url,body===undefined?read:{method:'POST',headers:{'Content-Type':'application/json',...(owner?{'X-Desk-User':owner}:{})},body:JSON.stringify(body)})
+   .catch(()=>{throw Error('The local desk is reconnecting. Try again when the server is ready.');});
  const data=await res.json();if(!res.ok){if(res.status===401&&!['/api/login','/api/register','/api/me'].includes(url))window.dispatchEvent(new Event('desk-signout'));throw Error(data.error||'Request failed.');}return data;
 }
 const button=(label,onClick,cls='ghost',extra={})=>h('button',{type:'button',className:cls,onClick,...extra},label);
@@ -66,9 +93,9 @@ function Login({onUser}){
 }
 function useLoad(kind,initial){
  const [query,Q]=state(initial),[requested,setRequested]=state(initial),[data,D]=state(null),[busy,B]=state(false),[error,E]=state(''),request=ref(0);
- async function load(value=query){
+ async function load(value=query,poll=false){
   const id=++request.current;setRequested(value.trim().toUpperCase());Q(value);B(true);E('');D(null);
-  try{const result=await api('/api/'+kind+'?symbol='+encodeURIComponent(value.trim()));if(id===request.current)D(result);}catch(x){if(id===request.current)E(x.message);}finally{if(id===request.current)B(false);}
+  try{const result=await api('/api/'+kind+'?symbol='+encodeURIComponent(value.trim()),undefined,undefined,poll);if(id===request.current)D(result);}catch(x){if(id===request.current)E(x.message);}finally{if(id===request.current)B(false);}
  }
  effect(()=>{load(initial);return ()=>{request.current++;};},[initial,kind]);return {query,requested,Q,data,busy,error,load};
 }
@@ -82,16 +109,17 @@ function Market({fund=false,swing=false,watch,entries=[],initialSymbol}){
  const [note,N]=state(''),[auto,A]=state(false);
  effect(()=>{
   if(!auto||!data||info.query.trim().toUpperCase()!==data.symbol)return;
-  const id=setInterval(()=>{if(!document.hidden)info.load(data.symbol);},fund?3600000:60000);
+  const id=setInterval(()=>{if(!document.hidden)info.load(data.symbol,true);},fund?3600000:60000);
   return ()=>clearInterval(id);
  },[auto,data,info.query,fund]);
  const shortcuts=fund?['119018','118955']:['TCS','INFY','HCLTECH','TECHM','WIPRO'];
  const stats=data?DeskMath.metrics(data.history):null;
  return h(React.Fragment,null,!fund&&h(Research.Indices),
- h('div',{className:'grid'},card(fund?'Scheme NAV':'NSE equity',
+ h('div',{className:'grid'},card(null,h('div',{className:'quote-controls'},
  h(InstrumentPicker,{key:fund?'fund':'stock',kind:fund?'fund':'stock',label:fund?'Find a mutual fund':'Find an equity',filters:fund,value:info.query,onChange:info.Q,onPick:r=>{N('');info.load(r.code);}}),
- h('div',{className:'tools'},button('Refresh quote',()=>info.load(info.requested),'pill',{disabled:info.busy})),
- h('label',{className:'check'},h('input',{type:'checkbox',checked:auto,onChange:e=>A(e.target.checked)}),fund?'Refresh hourly while open':'Refresh every minute while open'),h('div',{className:'tools'},shortcuts.map(x=>h('button',{className:'pill',key:x,onClick:()=>{info.load(x);N('');}},x))),msg(info.error),
+ button(info.busy?'Refreshing…':fund?'Refresh NAV':'Refresh quote',()=>info.load(info.requested),'ghost',{disabled:info.busy})),
+ h('div',{className:'quote-options'},h('div',{className:'tools'},shortcuts.map(x=>h('button',{className:'pill',key:x,'aria-pressed':info.requested===x,onClick:()=>{info.load(x);N('');}},x))),
+ h('label',{className:'check'},h('input',{type:'checkbox',checked:auto,onChange:e=>A(e.target.checked)}),fund?'Refresh hourly':'Refresh every minute')),msg(info.error),
  data?h('div',null,h('h3',null,data.name),h('div',{className:'stats'},stat(fund?'NAV per unit':'Price','₹'+(fund?navFmt(data.price):fmt(data.price))),stat('Daily change',stats.change==null?'—':fmt(stats.change)+'%')),h('p',null,h('strong',null,data.delivery),' · ',dateLabel(data.asOf)),h('p',{className:'muted'},h('a',{href:data.url,target:'_blank',rel:'noreferrer'},data.source)),h(fund?DeskCharts.PriceHistory:EquityChart.Chart,{key:data.symbol,rows:data.history,fund,signal:data.signal,symbol:data.symbol}),h('details',null,h('summary',null,'Latest observations'),table(['Date','₹ per '+(fund?'unit':'share')],data.history.slice(-10).reverse().map(x=>[x.date,fund?navFmt(x.close):fmt(x.close)]))),h('div',{className:'tools'},button(entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)?'Saved to watchlist':'Add to watchlist',async()=>{try{await watch(data.symbol,data.name,fund?'fund':'stock');N('Saved on this device.');}catch(x){N(x.message);}},'pill',{disabled:entries.some(e=>e.kind==='Watchlist'&&e.symbol===data.symbol)})),msg(note)):null),
  swing?card('Trend indicators',h('p',{className:'muted'},'Calculated from available, unadjusted daily closes. Corporate actions can distort comparisons.'),stats?h('div',null,h('div',{className:'stats'},stat('20-session SMA',fmt(stats.sma20)),stat('50-session SMA',fmt(stats.sma50)),stat('14-session RSI',fmt(stats.rsi))),h('p',null,'Observations: '+data.history.length+' · Last dated close: '+data.history.at(-1).date)):msg(info.busy?'Loading history…':'Price history unavailable.')):null),
  h(Research.Profile,{key:info.requested,symbol:info.requested,fund,swing}),swing?h(Sizes):null);
@@ -105,12 +133,28 @@ function Options(){
 }
 function Watchlist({book,update,inspect}){
  const [kind,K]=state('stock'),[error,E]=state(''),[busy,B]=state(false);
- const rows=book.entries.filter(e=>e.kind==='Watchlist');
+ const [editing,setEditing]=state(null),[quantity,setQuantity]=state(''),[unitCost,setUnitCost]=state('');
+ const rows=book.entries.filter(e=>e.kind==='Watchlist'),position=rows.find(r=>r.id===editing);
+ const instrument=r=>r.instrument||(/^\d{5,7}$/.test(r.symbol)?'fund':'stock');
+ function edit(r){setEditing(r.id);setQuantity(String(r.position?.quantity??''));setUnitCost(String(r.position?.unitCost??''));}
+ function save(e){
+   e.preventDefault();
+   act(async()=>{await update('position',{id:editing,quantity:quantity===''?null:Number(quantity),
+     unitCost:unitCost===''?null:Number(unitCost)});setEditing(null);});
+ }
  async function act(fn){B(true);E('');try{await fn();}catch(e){E(e.message);}finally{B(false);}}
  return card('My watchlist',h('div',{className:'tools'},['stock','fund'].map(k=>button(k==='stock'?'Equities':'Funds',()=>K(k),'pill',{key:k,'aria-pressed':kind===k}))),
  h(InstrumentPicker,{key:kind,kind,label:'Find an instrument to add',filters:kind==='fund',privateSearch:true,onPick:r=>act(()=>update('save',{kind:'Watchlist',symbol:r.code,note:r.name,instrument:r.kind}))}),
+ position&&h('form',{className:'card',onSubmit:save,'aria-label':'Edit position for '+position.symbol},
+   h('h3',null,'Position · '+position.symbol),
+   h('p',{className:'muted'},'Enter current quantity and average purchase cost per '+(instrument(position)==='fund'?'unit':'share')+'. Both fields are optional and saved to this account on this device.'),
+   h('div',{className:'row'},input(instrument(position)==='fund'?'Units held':'Shares held',quantity,setQuantity,
+     {type:'number',step:instrument(position)==='fund'?'any':1,min:0,max:1e12,autoFocus:true}),
+     input('Average cost per '+(instrument(position)==='fund'?'unit':'share')+' (₹)',unitCost,setUnitCost,{type:'number',step:'any',min:0,max:1e12})),
+   h('div',{className:'tools'},submit('Save position',busy),button('Cancel',()=>setEditing(null),'pill',{disabled:busy}))),
  msg(error),h('small',{className:'muted'},rows.length+' saved · private to this account on this device'),
- rows.length?table(['Instrument','Symbol / code','Holding','Actions'],rows.map(r=>[r.note||r.symbol,r.symbol,h('label',{className:'check'},h('input',{type:'checkbox',checked:r.holding===true,disabled:busy,'aria-label':'I hold '+r.symbol,onChange:e=>{const holding=e.target.checked;act(()=>update('holding',{id:r.id,holding}));}}),r.holding?'Held':'Watch only'),h('div',{className:'tools'},button('Open',()=>inspect(r.symbol,r.instrument||(/^\d{5,7}$/.test(r.symbol)?'fund':'stock')),'pill'),button('Remove',()=>act(()=>update('remove',{id:r.id})),'pill',{disabled:busy}))])):h('p',null,'Select a search result to add your first instrument.'));
+ rows.length?table(['Instrument','Symbol / code','Holding','Actions'],rows.map(r=>[r.note||r.symbol,r.symbol,h('label',{className:'check'},h('input',{type:'checkbox',checked:r.holding===true,disabled:busy,'aria-label':'I hold '+r.symbol,onChange:e=>{const holding=e.target.checked;act(()=>update('holding',{id:r.id,holding}));}}),r.holding?'Held':'Watch only'),h('div',{className:'tools'},button('Open',()=>inspect(r.symbol,instrument(r)),'pill'),
+ button(r.position?'Edit position':'Add position',()=>edit(r),'pill',{disabled:busy,'aria-label':(r.position?'Edit position for ':'Add position for ')+r.symbol}),button('Remove',()=>act(()=>update('remove',{id:r.id})),'pill',{disabled:busy}))])):h('p',null,'Select a search result to add your first instrument.'));
 }
 function Notebook({book,update}){
  const [kind,K]=state('Watchlist'),[symbol,S]=state(''),[note,N]=state(''),[err,E]=state(''),[busy,B]=state(false);
@@ -150,11 +194,22 @@ function sectionFromAddress(){
   return Object.keys(sectionPaths).find(name=>'#'+sectionPaths[name]===window.location.hash);
 }
 function App(){
- const [ticker,setTicker]=state('TCS'),[scheme,setScheme]=state('119018'),[schemeRequest,setSchemeRequest]=state(0),[passive,setPassive]=state(false);
+ const [ticker,setTicker]=state('TCS'),[stockRequest,setStockRequest]=state(0),[scheme,setScheme]=state('119018'),[schemeRequest,setSchemeRequest]=state(0),[passive,setPassive]=state(false);
  const schemePanel=ref(null),focusScheme=ref(false);
  const [user,U]=state(null),[ready,R]=state(false),[tab,T]=state('Stocks'),[book,B]=state(null),[error,E]=state('');
  const identity=ref(user);identity.current=user;
- function out(){identity.current=null;setTicker('TCS');setScheme('119018');U(null);B(null);E('');T('Stocks');}
+ const [searching,setSearching]=state(false);
+ function out(){identity.current=null;setSearching(false);setTicker('TCS');setScheme('119018');U(null);B(null);E('');T('Stocks');}
+ effect(()=>{
+   if(!user)return;
+   function shortcut(e){
+     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){
+       e.preventDefault();setSearching(true);
+     }
+   }
+   window.addEventListener('keydown',shortcut);
+   return ()=>window.removeEventListener('keydown',shortcut);
+ },[user]);
  effect(()=>{api('/api/me').then(U).catch(x=>{if(!/sign in|session expired/i.test(x.message))E(x.message);}).finally(()=>R(true));window.addEventListener('desk-signout',out);return ()=>window.removeEventListener('desk-signout',out);},[]);
  effect(()=>{let active=true;if(user){api('/api/book').then(b=>{if(active){B(b);T(sectionFromAddress()||b.home);E('');}}).catch(x=>{if(active)E(x.message);});}return ()=>{active=false;};},[user]);
  effect(()=>{
@@ -179,16 +234,16 @@ function App(){
    if(tab!=='Funds'||!focusScheme.current)return;
    focusScheme.current=false;focusFundPanel();
  },[tab,schemeRequest]);
- const inspect=(s,k)=>{if(k==='fund'){showScheme(s);openSection('Funds');}else{setTicker(s);openSection('Stocks');}};
+ const inspect=(s,k)=>{if(k==='fund'){showScheme(s);openSection('Funds');}else{setTicker(s);setStockRequest(n=>n+1);openSection('Stocks');}};
  const shortlist=()=>h(Research.Shortlist,{inspect});
  const screens={
    AIDesk:()=>h(DecisionDesk.Page,{revision:book.revision,inspect,openWatchlist:()=>openSection('Watchlist')}),
    Morning:()=>h(React.Fragment,null,h(Research.Morning),h(Research.Patterns,{inspect}),shortlist()), Calculator:()=>h(StrategyTools.Calculator),
-   Stocks:()=>h(Market,{key:'equity',watch,entries:book.entries,initialSymbol:ticker}), Funds:()=>h(React.Fragment,null,
+   Stocks:()=>h(Market,{key:'equity/'+stockRequest,watch,entries:book.entries,initialSymbol:ticker}), Funds:()=>h(React.Fragment,null,
      h('div',{className:'tools fund-jump','aria-label':'Fund Explorer views'},
-       button('Active fund research',()=>setPassive(false),'pill',{'aria-pressed':!passive}),
-       button('Passive index funds and ETFs',()=>setPassive(true),'pill',{'aria-pressed':passive}),
-       button('Find an individual scheme',focusFundPanel,'pill')),
+       button('Active funds',()=>setPassive(false),'pill',{'aria-pressed':!passive}),
+       button('Index funds & ETFs',()=>setPassive(true),'pill',{'aria-pressed':passive}),
+       button('Find scheme',()=>{focusFundPanel();schemePanel.current?.querySelector('input')?.focus({preventScroll:true});},'pill')),
      h(passive?Research.PassiveFunds:Research.FundComparison,{inspect:showScheme}),
      h('section',{ref:schemePanel,tabIndex:-1,'aria-label':'Individual scheme',className:'fund-profile-panel'},
        h(Market,{key:'fund/'+schemeRequest,fund:true,watch,entries:book.entries,initialSymbol:scheme}))),
@@ -205,9 +260,11 @@ function App(){
    h('div',{className:'login-side'},msg(error),h(Login,{onUser:U})));
  else body=h('div',{className:'frame'},h(Rail,{tab,onTab:openSection}),
    h('main',{className:'shell',id:'workspace',tabIndex:-1},
-     h('header',{className:tab==='Morning'?'hero wire-mast':'hero'},h('span',{className:'kicker'},view[1]),h('h1',null,view[0]),tab!=='Morning'&&h('p',null,view[2])),
+     h('header',{className:tab==='Morning'?'hero wire-mast':'hero'},h('span',{className:'kicker'},view[1]),h('h1',null,view[0])),
      msg(error),book?(screens[tab]||screens.Stocks)():h('p',{role:'status'},'Loading your workspace…'),
      h('footer',null,'Parallax / Indian markets · INR · Asia/Kolkata')));
- return h(React.Fragment,null,h('a',{className:'skip',href:'#workspace',onClick:e=>{e.preventDefault();document.getElementById('workspace')?.focus();}},'Skip to workspace'),h(Header,{user}),user?h(Research.Provider,{user,key:user.username+'/'+user.login},body):body);
+ return h(React.Fragment,null,h('a',{className:'skip',href:'#workspace',onClick:e=>{e.preventDefault();document.getElementById('workspace')?.focus();}},'Skip to workspace'),
+   h(Header,{user,onSearch:()=>setSearching(true),onAccount:()=>openSection('Account')}),
+   user?h(Research.Provider,{user,key:user.username+'/'+user.login},body,searching&&h(QuickSearch,{inspect,close:()=>setSearching(false)})):body);
 }
 ReactDOM.createRoot(document.getElementById('root')).render(h(App));

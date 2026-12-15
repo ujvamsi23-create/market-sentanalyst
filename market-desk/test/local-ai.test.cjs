@@ -29,3 +29,19 @@ test('Search drops identifiers absent from the supplied catalog',async()=>{
   });
   assert.equal(result.blocks[0].text,'IDS | TCS');
 });
+
+test('Public morning analysis requires all three sections and a citation for the catalyst',async()=>{
+  const sections=[
+    {heading:'Watch',text:'Check volume at the next open.',sources:[]},
+    {heading:'Catalyst',text:'Observed RBI decision.',sources:[2]},
+    {heading:'Impact',text:'Banks could react.',sources:[]}
+  ];
+  const ai=createLocalAI({request:async()=>Response.json({message:{content:JSON.stringify({sections})}})});
+  const session={model:'parallax-research:latest',abort:new AbortController()};
+  const context={morning:true,sources:[{title:'RBI',url:'https://www.rbi.org.in/'}]};
+  await assert.rejects(ai.generate(session,'Fixture',context),{status:502});
+  sections[1].sources=[1];
+  const report=await ai.generate(session,'Fixture',context);
+  assert.deepEqual(report.blocks.map(block=>block.text.split(' | ')[0]),['Catalyst','Impact','Watch']);
+  assert.equal(report.blocks[0].citations[0].url,'https://www.rbi.org.in/');
+});

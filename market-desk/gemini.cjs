@@ -1,5 +1,5 @@
 'use strict';
-const {openingDigest}=require('./research-news.cjs');
+const {openingDigest,savedMorning}=require('./research-news.cjs');
 const endpoint='https://generativelanguage.googleapis.com/v1beta';
 const patternBackoff=[5*60000,15*60000,30*60000];
 const models=['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-3-flash-preview','gemini-2.5-flash'];
@@ -71,7 +71,8 @@ async function grounded(session,prompt){
   return {blocks,suggestions,model:session.model,generatedAt:new Date().toISOString()};
 }
 function createResearchSessions({verify,generate=grounded,choose=selectModel,opening=openingDigest,now=Date.now,editions}){
-  const sessions=new Map(), changes=new Map();
+  const sessions=new Map(), changes=new Map(), catchups=new Map();
+  let catchupDay='';
   function drop(token){
     const s=sessions.get(token);
     if(s){s.abort.abort();s.key='';sessions.delete(token);}
@@ -126,6 +127,43 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
     s.auto=auto;
     return status(token);
   }
+  function morningReport(s,feed,day,cutoff){
+    const leads=feed.sections.flatMap(group=>group.items.slice(0,2)).slice(0,8);
+    const sources=leads.map(({title,published,publisher,url})=>({
+      title:[title.slice(0,120),published,publisher].filter(Boolean).join(' · '),url
+    }));
+    const weekend=[0,6].includes(new Date(day).getUTCDay());
+    return generate(s,'Brief Indian markets as of '+day+' '+new Date(cutoff+19800000).toISOString().slice(11,16)+
+      ' IST. Use only the dated headlines below. '+(weekend?'It is a weekend. Use the next regular session for any market checks. ':'')+
+      'Return three sections in this order: Catalyst, Impact, Watch. Use at most 28 words in each. '+
+      'Catalyst: the most material observed event with its source number. Impact: a conditional sector or fund implication. '+
+      'Watch: a specific volume, confirmation or event-risk check. If referencing monthly options, state assignment risk. '+
+      'Only headlines dated after 08:00 IST can support a change since 08:00. No invented levels or trades.',{sources,morning:true});
+  }
+  async function catchUp(token){
+    const s=get(token),{day}=clock(now());
+    if(!s?.publication||!s.auto||s.busy||s.asking||now()<(s.providerUntil||0)||!editions)return;
+    if(catchupDay!==day){catchupDay=day;catchups.clear();}
+    const candidate=editions.unfinished(day).find(date=>{
+      const attempt=catchups.get(date);
+      return !attempt||attempt.count<3&&now()>=attempt.retryAt;
+    });
+    if(!candidate)return;
+    const feed=savedMorning(candidate,editions);
+    if(!feed.editionSourcesReady)return;
+    const cutoff=Date.parse(candidate+'T08:30:00+05:30');
+    s.busy=true;
+    try{
+      await verify(token);
+      const result=await morningReport(s,feed,candidate,cutoff);
+      if(get(token)===s)editions.put(candidate,'edition',result);
+    }catch(e){
+      if(e.status===401)drop(token);
+      if(e.status===429)s.providerUntil=now()+Math.max(60000,e.retryMs||0);
+      const count=(catchups.get(candidate)?.count||0)+1;
+      catchups.set(candidate,{count,retryAt:now()+count*15*60000});
+    }finally{s.busy=false;}
+  }
   async function run(token,manual=false){
     const s=get(token);
     if(!s){if(manual)throw fault(400,'Local AI is unavailable. Check the model status.');return;}
@@ -145,7 +183,8 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
         s.retryAt=now()+5*60000;
         return;
       }
-      const result=await generate(s,'Write the Indian market briefing as known at '+new Date(cutoff).toISOString()+' ('+day+' IST). Exclude later developments. State if markets are closed. Start with three separate lines in this exact format, with at most 18 words after each bar: Catalyst | the most material verified event; Impact | the likely transmission to a sector; Watch | a specific condition that would confirm or invalidate the inference. Cite facts. Then explain dated events, what changed since 08:00 IST, swing confirmation, monthly covered calls and cash-secured puts, assignment risk and fund exposure. Separate facts from scenarios. Never invent levels or a trade. Dated public headline leads for verification: '+JSON.stringify(leads),{sources:leads.map(([title,,published,url])=>({title:title+' · '+published,url}))});
+      const result=s.publication?await morningReport(s,feed,day,cutoff):
+        await generate(s,'Write the Indian market briefing as known at '+new Date(cutoff).toISOString()+' ('+day+' IST). Exclude later developments. State if markets are closed. Start with three separate lines in this exact format, with at most 18 words after each bar: Catalyst | the most material verified event; Impact | the likely transmission to a sector; Watch | a specific condition that would confirm or invalidate the inference. Cite facts. Then explain dated events, what changed since 08:00 IST, swing confirmation, monthly covered calls and cash-secured puts, assignment risk and fund exposure. Separate facts from scenarios. Never invent levels or a trade. Dated public headline leads for verification: '+JSON.stringify(leads),{sources:leads.map(([title,,published,url])=>({title:title+' · '+published,url}))});
       if(get(token)!==s||clock(now()).day!==day)return;
       s.error='';s.retryAt=0;s.attempts=0;
       if(preview)return result;
@@ -268,7 +307,18 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
       }
     }finally{s.asking=false;}
   }
-  async function tick(scan){await Promise.allSettled([...sessions.keys()].map(async t=>{await readPatterns(t,scan);await run(t);}));}
+  async function tick(scan){
+    await Promise.allSettled([...sessions.keys()].map(async token=>{
+      if(get(token)?.publication){
+        await run(token);
+        await catchUp(token);
+        await readPatterns(token,scan);
+      }else{
+        await readPatterns(token,scan);
+        await run(token);
+      }
+    }));
+  }
   return {connect,localSession,forget,status,schedule,run,explain,resolveSearch,reviewDecisions,reviewChart,reviewMacro,tick};
 }
 module.exports={createResearchSessions,clock,grounded};

@@ -158,10 +158,12 @@ def compare(root):
             cache=json.load(f)
     except (ValueError,OSError,EOFError):
         cache={}
-    tasks=[]
+    tasks={}
     dates={}
-    for group in sorted(groups,key=lambda g:(PRIORITY.index(g) if g in PRIORITY else 3,g)):
+    ordered = sorted(groups,key=lambda g:(PRIORITY.index(g) if g in PRIORITY else len(PRIORITY),g))
+    for group in ordered:
         rows=groups[group]
+        tasks[group]=[]
         selected=comparison_date(rows)
         dates[group]=selected
         for row in rows:
@@ -173,30 +175,47 @@ def compare(root):
             row["categoryReturn"]=average
             if classify(row,average)=="unverified" and row["slug"] and row["metrics"]["return3y"] is not None:
                 m=row["metrics"]
-                tasks.append((row["code"],row["slug"],[row["navDate"],m["aum"],m["ter"],m["return3y"]]))
+                tasks[group].append((row["code"],row["slug"],[row["navDate"],m["aum"],m["ter"],m["return3y"]]))
+    if not any(dates.values()):
+        raise ValueError("No current matched return data")
     stop=threading.Event()
+    facts={}
+    completed=set()
+
+    def save(name, pending=False):
+        segments=[]
+        for group in ordered:
+            rows=[]
+            for original in groups[group]:
+                row={key:value for key,value in original.items() if key!="slug"}
+                entry=facts.get(row["code"],{})
+                row["metrics"]={**row["metrics"],**{k:entry.get(k) for k in ("inception","sortino","alpha")}}
+                row["benchmark"]=entry.get("benchmark")
+                row["status"]=classify(row,row["categoryReturn"])
+                rows.append(row)
+            passed=sorted((r for r in rows if r["status"]=="qualified"),key=lambda r:(-r["metrics"]["return3y"],-r["metrics"]["alpha"],-r["metrics"]["sortino"],r["metrics"]["ter"],r["code"]))
+            rest=sorted((r for r in rows if r["status"]!="qualified"),key=lambda r:r["name"])
+            segments.append({"name":group,"asOf":dates[group],"total":len(rows),"covered":sum(r["metrics"]["return3y"] is not None for r in rows),
+                             "unknown":sum(r["status"]=="unverified" for r in rows),"average":rows[0]["categoryReturn"],
+                             "ranked":passed,"others":rest,"pending":pending and group not in completed})
+        public.save(root/name,{"asOf":max(day for day in dates.values() if day),"checkedAt":datetime.now(timezone.utc).isoformat(),
+                    "universe":len(master["rows"]),"passive":passive,"segments":segments,"rateLimited":stop.is_set(),"progress":pending})
+
+    progress="fund-comparison-progress.json.gz"
+    save(progress,True)
     with ThreadPoolExecutor(max_workers=5) as pool:
-        facts=dict(zip((t[0] for t in tasks),pool.map(lambda t:detail(t,cache,stop),tasks)))
+        for group in PRIORITY:
+            if group not in tasks:
+                continue
+            batch=tasks[group]
+            facts.update(zip((t[0] for t in batch),pool.map(lambda t:detail(t,cache,stop),batch)))
+            completed.add(group)
+            save(progress,True)
+        rest=[task for group in ordered if group not in completed for task in tasks[group]]
+        facts.update(zip((t[0] for t in rest),pool.map(lambda t:detail(t,cache,stop),rest)))
     cache.update({code:entry for code,entry in facts.items() if entry})
     public.save(cache_file,cache)
-    segments=[]
-    for group in sorted(groups,key=lambda g:(PRIORITY.index(g) if g in PRIORITY else len(PRIORITY),g)):
-        rows=groups[group]
-        for row in rows:
-            entry=facts.get(row["code"],{})
-            row["metrics"].update({k:entry.get(k) for k in ("inception","sortino","alpha")})
-            row["benchmark"]=entry.get("benchmark")
-            row["status"]=classify(row,row["categoryReturn"])
-            row.pop("slug")
-        passed=sorted((r for r in rows if r["status"]=="qualified"),key=lambda r:(-r["metrics"]["return3y"],-r["metrics"]["alpha"],-r["metrics"]["sortino"],r["metrics"]["ter"],r["code"]))
-        rest=sorted((r for r in rows if r["status"]!="qualified"),key=lambda r:r["name"])
-        segments.append({"name":group,"asOf":dates[group],"total":len(rows),"covered":sum(r["metrics"]["return3y"] is not None for r in rows),
-                         "unknown":sum(r["status"]=="unverified" for r in rows),"average":rows[0]["categoryReturn"],
-                         "ranked":passed,"others":rest})
-    if not segments or not any(s["covered"] for s in segments):
-        raise ValueError("No current matched return data")
-    public.save(root/"fund-comparison.json.gz",{"asOf":max(day for day in dates.values() if day),"checkedAt":datetime.now(timezone.utc).isoformat(),
-                "universe":len(master["rows"]),"passive":passive,"segments":segments,"rateLimited":stop.is_set()})
+    save("fund-comparison.json.gz")
 
 
 if __name__=="__main__":

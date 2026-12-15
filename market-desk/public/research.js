@@ -19,7 +19,7 @@ const Research=(()=>{
         if(pending)return;
         pending=true;
         try{
-          const r=await fetch(path,{signal:abort.signal});
+          const r=await fetch(path,{signal:abort.signal,headers:refresh?{'X-Desk-Poll':'1'}:{}});
           const data=await r.json();
           if(!r.ok)throw Error(data.error||'Data unavailable.');
           if(!abort.signal.aborted)set({data});
@@ -42,7 +42,10 @@ const Research=(()=>{
     const [answers,setAnswers]=useState({}), requestVersion=useRef(0);
     const news=useResource('/api/research/news',300000);
     async function request(action,body){
-      const r=await fetch('/api/ai/'+action,{method:body?'POST':'GET',headers:{'X-Desk-User':user.username,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+      const headers={'X-Desk-User':user.username};
+      if(body)headers['Content-Type']='application/json';
+      if(action==='session')headers['X-Desk-Poll']='1';
+      const r=await fetch('/api/ai/'+action,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});
       const value=await r.json();if(!r.ok){if(r.status===401||r.status===409)window.dispatchEvent(new Event('desk-signout'));throw Error(value.error||'Research failed.');}
       return value;
     }
@@ -143,8 +146,11 @@ const Research=(()=>{
     return h('section',{className:'index-tile'},h('div',{className:'index-title'},h('h3',null,row.name),
       h('span',{className:enough?(move>=0?'positive':'negative'):'muted'},enough?(move>0?'+':'')+num(move)+'% in view':'Range return unavailable')),
       h('strong',null,num(row.price)),enough?h('svg',{viewBox:'0 0 320 70',preserveAspectRatio:'none',role:'img','aria-label':row.name+' daily closes in index points'},h('polygon',{points:'0,70 '+pts+' 320,70'}),h('polyline',{points:pts})):h('small',null,'Waiting for two dated closes.'),
-      h('div',{className:'index-tools'},[5,30,90].map(n=>h('button',{key:n,'aria-pressed':period===n,'aria-label':n+' calendar days',onClick:()=>P(n)},n+'D')),external('TradingView',row.tradingViewUrl),external('Google Finance',row.googleFinanceUrl),tradingViewSignIn()),
-      h('small',null,(rows[0]?.date||'—')+' – '+(rows.at(-1)?.date||'—')+' · '+row.delivery+' · ',external(row.source,row.url)));
+      h('div',{className:'index-tools'},[5,30,90].map(n=>h('button',{key:n,'aria-pressed':period===n,'aria-label':n+' calendar days',onClick:()=>P(n)},n+'D'))),
+      h('small',null,rows.at(-1)?.date||'No dated close'),
+      h('details',{className:'index-links'},h('summary',null,'Charts & source'),
+        h('div',{className:'source-links'},external('TradingView',row.tradingViewUrl),external('Google Finance',row.googleFinanceUrl),tradingViewSignIn()),
+        h('small',null,(rows[0]?.date||'—')+' – '+(rows.at(-1)?.date||'—')+' · '+row.delivery+' · ',external(row.source,row.url))));
   }
   function Indices(){
     const v=useResource('/api/research/indices');
@@ -215,13 +221,14 @@ const Research=(()=>{
     const [query,setQuery]=useState(''),[coverage,setCoverage]=useState('ranked'),[limit,setLimit]=useState(40);
     const [sort,setSort]=useState({key:'rank',direction:1}),[filters,setFilters]=useState(FundFilter.empty);
     const [selected,setSelected]=useState([]);
+    const resultsHeading=useRef(null);
     useEffect(()=>{
       const abort=new AbortController();
       let timer;
       async function load(start){
         try{
           const res=await fetch('/api/research/fund-comparison'+(start?'/refresh':''),{method:start?'POST':'GET',signal:abort.signal,
-            ...(start?{headers:{'Content-Type':'application/json'},body:'{}'}:{})});
+            ...(start?{headers:{'Content-Type':'application/json'},body:'{}'}:{headers:{'X-Desk-Poll':'1'}})});
           const next=await res.json();
           if(!res.ok)throw Error(next.error||'The fund comparison could not be loaded.');
           if(abort.signal.aborted)return;
@@ -242,15 +249,28 @@ const Research=(()=>{
     const houses=React.useMemo(()=>FundFilter.houseNames(allRows),[allRows]);
     const activeGroups=new Set(active.map(s=>s.name));
     const total=active.reduce((sum,s)=>sum+s.total,0),covered=active.reduce((sum,s)=>sum+s.covered,0);
-    const qualified=active.reduce((sum,s)=>sum+s.ranked.length,0),coverageMode=starter?'all':coverage;
+    const qualified=active.reduce((sum,s)=>sum+s.ranked.length,0),coverageMode=starter?'all':data?.progress&&coverage==='ranked'&&!qualified?'all':coverage;
     function filter(key,value){setFilters(old=>({...old,[key]:value}));setLimit(40);}
     function selectCode(code){setSelected(codes=>codes.includes(code)||codes.length>=3?codes:[...codes,code]);}
     function remove(code){setSelected(codes=>codes.filter(value=>value!==code));}
     const metric=(value,suffix='')=>value==null?'—':num(value,4)+suffix;
+    const summaryMetric=(value,suffix='')=>Number.isFinite(value)?value.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+suffix:'—';
+    function resetScreen(nextCategory){
+      choose(nextCategory);setQuery('');setCoverage('all');setFilters(FundFilter.empty());
+      setLimit(40);setSort({key:'rank',direction:1});
+    }
+    function compareCategory(name){
+      resetScreen(name);
+      requestAnimationFrame(()=>{
+        resultsHeading.current?.focus({preventScroll:true});
+        resultsHeading.current?.scrollIntoView({block:'start'});
+      });
+    }
     const columns=[['rank','Rank'],['name','Scheme'],['return3y','3-year CAGR'],['excess','Peer excess'],['aum','AUM (₹ crore)'],['ter','Expense ratio'],['alpha','Alpha'],['sortino','Sortino'],['navDate','NAV date'],[null,'Evidence']];
     const excess=FundFilter.excess;
-    const value=(r,key)=>key==='excess'?excess(r):r[key]??r.metrics[key];
+    const value=(r,key)=>key==='excess'?excess(r):r[key]??FundFilter.screenMetric(r,key);
     const visible=allRows.filter(r=>activeGroups.has(r.category)&&FundFilter.matches(r,{...filters,query,coverage:coverageMode})).sort((a,b)=>{
+      if(starter&&sort.key==='rank'&&Boolean(a.preview)!==Boolean(b.preview))return a.preview?-1:1;
       const av=value(a,sort.key),bv=value(b,sort.key);
       if(av==null||bv==null)return Number(av==null)-Number(bv==null);
       return (typeof av==='number'?av-bv:String(av).localeCompare(String(bv)))*sort.direction;
@@ -272,7 +292,7 @@ const Research=(()=>{
       if(!Number.isFinite(fund)||!Number.isFinite(peer))return null;
       const low=Math.min(0,fund,peer),width=Math.max(0,fund,peer)-low||1;
       return h('dl',{className:'fund-return-bars'},[['Leader',fund],['Peer average',peer]].map(([label,value])=>
-        h('div',{key:label},h('dt',null,label),h('dd',null,metric(value,'%')),
+        h('div',{key:label},h('dt',null,label),h('dd',{title:metric(value,'%')},summaryMetric(value,'%')),
           h('span',{'aria-hidden':true,className:'fund-return-track'},h('i',{style:{left:(Math.min(0,value)-low)/width*100+'%',width:Math.abs(value)/width*100+'%'}})))));
     }
     function rows(items){
@@ -281,18 +301,22 @@ const Research=(()=>{
           'aria-sort':sort.key===key?(sort.direction===1?'ascending':'descending'):undefined},key?
           button(label+(sort.key===key?(sort.direction===1?' ↑':' ↓'):''),()=>order(key),'fund-sort'):label)))),
         h('tbody',null,items.map(r=>{
-        const rank=r.rank,next=r.next,code=String(r.code),inComparison=selected.includes(code);
+        const rank=r.rank,next=r.next,code=String(r.code),inComparison=selected.includes(code),preview=r.preview;
         const reason=rank?rankingReason(r,next)+(next&&r.code!==next.code?' · vs #'+(rank+1):''):null;
         const cells=[rank?h('span',{className:'fund-rank','data-leader':rank===1},'#'+rank):'—',
         h('div',{className:'fund-scheme-cell'},h('details',{className:'fund-scheme'},h('summary',null,r.name),
           h('small',null,'AMFI '+r.code+' · '+r.category+' · NAV '+(r.navDate||'unavailable')),
           h('p',null,'AUM '+metric(r.metrics.aum,' crore')+' · Inception '+(r.metrics.inception||'—')+' · Expense ratio '+metric(r.metrics.ter,'%')),
           h('p',null,'Sortino '+metric(r.metrics.sortino)+' · Alpha '+metric(r.metrics.alpha,'%')+' · 3-year CAGR '+metric(r.metrics.return3y,'%')+' · Peer average '+metric(r.categoryReturn,'%')),
+          preview&&h('p',null,'Archived NAV return '+metric(preview.return3y,'%')+' from '+preview.returnFrom+' to '+preview.navDate+
+            ' · Base expense ratio '+metric(preview.baseExpense,'%')+' as of '+preview.factsDate),
           reason&&h('p',null,reason),r.failed.length>0&&h('p',null,'Failed · '+r.failed.join(', ')),r.missing.length>0&&h('p',null,'Missing · '+r.missing.join(', ')),
-          h('div',{className:'tools'},button('Open NAV profile',()=>inspect(r.code),'pill'),external('Source figures',r.source))),
+          h('div',{className:'tools'},button('Open NAV profile',()=>inspect(r.code),'pill'),external('Source figures',r.source),
+            external('Archived NAV history',preview?.source),external('Dated AMC factsheet',preview?.factsSource))),
           button(inComparison?'✓ Added':'+ Compare',()=>inComparison?remove(code):selectCode(code),'fund-row-compare',
             {disabled:!inComparison&&selected.length>=3,'aria-pressed':inComparison,'aria-label':(inComparison?'Remove from comparison: ':'Add to comparison: ')+r.name})),
-        metric(r.metrics.return3y,'%'),metric(excess(r),' pp'),metric(r.metrics.aum),metric(r.metrics.ter,'%'),metric(r.metrics.alpha,'%'),metric(r.metrics.sortino),r.navDate||'Unavailable',
+        preview?metric(preview.return3y,'%')+' · '+preview.navDate:metric(r.metrics.return3y,'%'),metric(excess(r),' pp'),
+        preview?metric(preview.aum)+' · '+preview.factsDate:metric(r.metrics.aum),metric(r.metrics.ter,'%'),metric(r.metrics.alpha,'%'),metric(r.metrics.sortino),r.navDate||preview?.navDate||'Unavailable',
         h('div',{className:'fund-evidence'},h('span',{className:'fund-evidence-state','data-status':r.status},r.status==='qualified'?'All six rules passed':r.status==='excluded'?'Excluded':'Unverified'),
           reason&&h('small',null,reason),
           r.failed.length>0&&h('small',null,'Failed · '+r.failed.join(', ')),r.missing.length>0&&h('small',null,'Missing · '+r.missing.join(', ')),
@@ -300,7 +324,7 @@ const Research=(()=>{
         return h('tr',{key:r.code},cells.map((cell,i)=>h('td',{key:i},cell)));
       }))));
     }
-    const highlights=starter?[]:segments.filter((s,i)=>i<3||s.name===group);
+    const highlights=segments.filter((s,i)=>i<3||s.name===group);
     return h('section',{className:'card fund-lab','aria-labelledby':'fund-research'},
       h('header',{className:'fund-lab-head'},h('div',null,h('h2',{id:'fund-research'},'Fund research'),
         h('p',null,'Screen active Direct Growth plans and compare up to three exact AMFI codes.')),
@@ -308,18 +332,26 @@ const Research=(()=>{
       data&&h('small',{className:'fund-market-date muted'},starter?'Bundled AMFI catalogue · '+data.asOf:'Latest matched NAV '+data.asOf+' · Checked '+at(data.checkedAt)),
       notice(error||(busy?'Checking AMFI and scheme publications. Published results remain available during the check.':null)),
       data?.rateLimited&&notice('The scheme publisher rate-limited this refresh. Some evidence is unavailable.'),
-      starter&&notice('Browse the bundled Direct Growth catalogue while the desk checks current publications. NAV dates, metrics and ranks appear after verification.'),
+      starter&&notice('The bundled catalogue includes selected dated NAV returns and AUM. A current peer average, total expense ratio, alpha and Sortino require verified publications before ranks can appear.'),
+      data?.progress&&notice('Current, matched NAV figures are available. Priority categories are being checked first for remaining ranking evidence.'),
       active.length>0&&h(React.Fragment,null,
-        highlights.length>0&&h('section',{'aria-labelledby':'fund-category-leaders'},h('h3',{id:'fund-category-leaders'},'Category leaders'),h('div',{className:'fund-highlights'},highlights.map(s=>{
-          const lead=s.ranked[0];
+        highlights.length>0&&h('section',{'aria-labelledby':'fund-category-leaders'},h('h3',{id:'fund-category-leaders'},starter?'Priority categories':'Category leaders'),h('div',{className:'fund-highlights'},highlights.map(s=>{
+          const [lead,runnerUp]=s.ranked,archived=!lead&&s.others.find(r=>r.preview?.return3y!=null);
+          const peerExcess=lead?excess(lead):null;
           return h('article',{key:s.name,className:'fund-highlight','data-selected':group===s.name},
             h('div',{className:'fund-highlight-top'},h('small',null,s.name+(s.asOf?' · '+s.asOf:'')),lead&&h('span',{className:'fund-highlight-rank'},'#1')),
-            h('strong',null,lead?.name||'No verified leader'),
-            lead&&h('small',null,'3-year CAGR · '+(excess(lead)>0?'+':'')+metric(excess(lead),' pp')+' vs peers'),
+            h('strong',null,lead?.name||archived?.name||(s.pending?'Checking ranking evidence':starter?'No bundled NAV return':'No verified leader')),
+            lead&&peerExcess!=null&&h('small',{title:metric(peerExcess,' pp')},'3-year CAGR · '+(peerExcess>0?'+':'')+summaryMetric(peerExcess,' pp')+' vs peers'),
             lead&&leagueBars(lead.metrics.return3y,lead.categoryReturn),
-            !lead&&h('span',{className:'muted'},s.covered+' of '+s.total+' plans have verified returns.'),
-            h('div',{className:'tools'},button('Compare '+s.name,()=>{choose(s.name);setCoverage('ranked');setLimit(40);},'pill fund-category-pick',{'aria-pressed':group===s.name}),
-              lead&&button('Open NAV profile',()=>inspect(lead.code),'pill')));
+            archived&&h('span',{className:'muted',title:metric(archived.preview.return3y,'%')},'Archived 3-year CAGR '+summaryMetric(archived.preview.return3y,'%')+' · '+archived.preview.navDate),
+            !lead&&!archived&&h('span',{className:'muted'},starter?s.total+' Direct Growth entries in the bundled catalogue.':s.covered+' of '+s.total+' plans have verified returns.'),
+            h('div',{className:'fund-highlight-actions'},button('Compare category',()=>compareCategory(s.name),'pill fund-category-pick',{'aria-label':'Compare category: '+s.name,'aria-pressed':group===s.name}),
+              (lead||archived)&&button('Open NAV profile',()=>inspect((lead||archived).code),'pill')),
+            lead&&h('details',{className:'fund-leader-reason'},h('summary',null,'Why this fund ranks #1'),
+              h('p',null,runnerUp?'Passed all six screening rules.':'This was the only plan to pass all six screening rules.'),
+              runnerUp&&h('p',null,'#2 '+runnerUp.name),
+              runnerUp&&h('p',null,rankingReason(lead,runnerUp)+'.'),
+              runnerUp&&h('small',null,'3-year CAGR · #1 '+metric(lead.metrics.return3y,'%')+' · #2 '+metric(runnerUp.metrics.return3y,'%'))));
         }))),
         h('section',{className:'fund-screener-controls','aria-labelledby':'fund-screen-heading'},h('h3',{id:'fund-screen-heading'},'Screen plans'),
         h('div',{className:'fund-filters'},
@@ -328,16 +360,20 @@ const Research=(()=>{
           h('label',null,'Filter by AMC, scheme or AMFI code',h('input',{type:'search',value:query,onChange:e=>{setQuery(e.target.value);setLimit(40);},placeholder:'e.g. Invesco or 120403'})),
           h('label',null,'Coverage',h('select',{value:coverageMode,disabled:starter,onChange:e=>{setCoverage(e.target.value);setLimit(40);}},
             h('option',{value:'ranked'},'Ranked plans'),h('option',{value:'all'},'All plans'),h('option',{value:'unverified'},'Unverified plans'))),
-          button('Clear filters',()=>{setQuery('');setFilters(FundFilter.empty());setCoverage('ranked');choose('');setLimit(40);setSort({key:'rank',direction:1});},'pill')),
+          button('Clear filters',()=>resetScreen(FundFilter.ALL),'pill')),
         h(FundFilter.Filters,{filters,houses,onChange:filter})),
         h(FundFilter.Comparison,{selected,selectCode,remove,index,reason:rankingReason,inspect,format:metric}),
         h('div',{className:'breakout-counts'},stat(active.length===1?'Plans in category':'Plans across categories',total),
-          stat('Verified returns',covered+' / '+total),stat('Qualified',qualified),
+          stat(starter?'Archived NAV returns':'Verified returns',(starter?allRows.filter(r=>activeGroups.has(r.category)&&r.preview?.return3y!=null).length:covered)+' / '+total),stat('Qualified',starter?'—':qualified),
           active.length===1&&!starter&&stat('3-year peer average',metric(active[0].average,'%'))),
         !starter&&covered<total&&notice(active.length===1?'Partial peer coverage. The category average uses '+covered+' plans with verified returns.':
           'Partial peer coverage. Each category average uses plans with verified returns in that category.'),
-        h('p',{role:'status',className:'muted'},num(visible.length,0)+' '+(visible.length===1?'scheme matches':'schemes match')+' · '+group),
-        visible.length?rows(visible.slice(0,limit)):h('p',{className:'muted'},'No matching schemes. Clear a filter or broaden the coverage.'),
+        h('h3',{className:'fund-results-heading',ref:resultsHeading,tabIndex:-1},group),
+        h('p',{role:'status',className:'muted'},num(visible.length,0)+' '+(visible.length===1?'matching plan':'matching plans')),
+        visible.length?rows(visible.slice(0,limit)):h('div',{className:'fund-empty'},
+          h('p',null,!total?'The available catalogue has no plans in this category.':
+            coverageMode==='ranked'&&!qualified?'No plans in this category have a verified rank yet.':'The current search and filters exclude all plans in this category.'),
+          button('Show all plans in '+group,()=>resetScreen(group==='All active categories'?FundFilter.ALL:group),'pill')),
         visible.length>limit&&button('Show more · '+limit+' of '+visible.length,()=>setLimit(n=>n+40),'pill'),
         h('details',null,h('summary',null,'Screen rules and coverage'),
           h('p',null,'Open-ended active Direct Growth plans require AUM above ₹500 crore, more than five years since inception, expense ratio below 1%, Sortino above 0.01 (the numerical equivalent of 1%), alpha above 1%, and a 3-year return above the category average.'),

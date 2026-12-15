@@ -5,7 +5,7 @@ const context={console,structuredClone,Intl,Date,Map,Set,Blob,URL,setTimeout,doc
 vm.createContext(context);vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],context);
 const run=code=>vm.runInContext(code,context);run("today=()=> '2026-11-16'");let count=0;
 function test(name,fn){fn();count++;console.log('PASS '+name);}
-test('observed TCS score and component totals',()=>{assert.equal(run('growth(SAMPLE.companies[0]).score'),61);assert.equal(run('JSON.stringify(growth(SAMPLE.companies[0]).scores.map(s=>s.reduce((a,b)=>a+b,0)))'),'[8,7,20,20,6]');});
+test('observed TCS score and component totals',()=>{assert.equal(run('growth(SAMPLE.companies[0]).score'),61);assert.equal(run('JSON.stringify(growth(SAMPLE.companies[0]).measures.map(series=>series.reduce((sum,cell)=>sum+cell.points,0)))'),'[8,7,20,20,6]');});
 test('TCS regression reproduces rounded source changes',()=>{assert.equal(run("JSON.stringify(trends(SAMPLE.companies[0]).items.map(x=>+x.change.toFixed(1)))"),'[7.5,8.6,16.4,9.5]');assert.equal(run('trends(SAMPLE.companies[0]).valid'),true);});
 test('sample cannot become a buy candidate without a current quote and valuation',()=>{assert.equal(run("analyse(SAMPLE.companies[0],'moderate').status"),'Needs data');});
 run(`const fixture=()=>({symbol:'TEST',name:'Synthetic test only',sector:'IT services',source:'https://example.com/test',capturedAt:'2026-11-16',marketCapCr:20000,equityCr:100,borrowingsCr:10,quoteDate:'2026-11-16',price:100,pe:15,peerPe:20,financials:Array.from({length:10},(_,i)=>({year:2017+i,sales:100*1.25**i,pat:20*1.25**i,tax:5*1.25**i,dividend:2*1.25**i,price:10*1.25**i,opm:25,roce:25}))});data={asOf:'2026-11-16',universe:['TEST'],companies:[fixture()]};`);
