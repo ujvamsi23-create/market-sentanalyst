@@ -42,6 +42,7 @@ const Research=(()=>{
     const [answers,setAnswers]=useState({}), requestVersion=useRef(0);
     const [chatTurns,setChatTurns]=useState([]),[chatPending,setChatPending]=useState(''),[chatError,setChatError]=useState('');
     const [backupEnabled,setBackupEnabled]=useState(false), backupKey=useRef(''), chatRequest=useRef(null);
+    const [preferPro,setPreferPro]=useState(false);
     const news=useResource('/api/research/news',300000);
     async function request(action,body,signal){
       const headers={'X-Desk-User':user.username};
@@ -67,9 +68,10 @@ const Research=(()=>{
       return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
     },[user.username]);
     useEffect(()=>()=>{chatRequest.current?.abort();chatRequest.current=null;backupKey.current='';},[]);
-    function setBackup(key){
+    function setBackup(key,pro=false){
       if(chatRequest.current){chatRequest.current.abort();chatRequest.current=null;setChatPending('');}
-      backupKey.current=key.trim();
+      if(key!==null)backupKey.current=key.trim();
+      setPreferPro(Boolean(backupKey.current)&&pro);
       setBackupEnabled(Boolean(backupKey.current));
     }
     function clearChat(){
@@ -86,7 +88,7 @@ const Research=(()=>{
       const history=chatTurns.slice(-3).map(({question,report})=>({question,
         answer:(report.blocks||[]).map(block=>block.text).join('\n').slice(0,600)}));
       try{
-        const report=await request('chat',{question,history,...(backupKey.current?{geminiKey:backupKey.current}:{})},controller.signal);
+        const report=await request('chat',{question,history,...(backupKey.current?{geminiKey:backupKey.current,preferPro}:{})},controller.signal);
         if(chatRequest.current===controller)setChatTurns(turns=>[...turns,{question,report}].slice(-30));
       }catch(err){
         if(chatRequest.current===controller)setChatError(err.message);
@@ -100,7 +102,7 @@ const Research=(()=>{
       if(id===requestVersion.current){setStatus(res);setAnswers({});setError('');}
       return res;
     }
-    const chat={turns:chatTurns,pending:chatPending,error:chatError,backupEnabled,send:sendChat,clear:clearChat,setBackup};
+    const chat={turns:chatTurns,pending:chatPending,error:chatError,backupEnabled,preferPro,send:sendChat,clear:clearChat,setBackup};
     const value={status,setStatus,request,change,open:()=>setOpen(true),answers,setAnswers,news,error,requestVersion,chat};
     return h(Session.Provider,{value},children,open&&h(KeyDialog,{close:()=>setOpen(false)}));
   }
@@ -115,7 +117,7 @@ const Research=(()=>{
       h('h2',{id:'key-title'},'Local AI'),
       h('p',{className:'model-status'},status.connected?'Ready · '+status.model:status.message||'Checking the model…'),
       h('p',null,'Research runs on this computer. The model uses dated material supplied by the desk.'),
-      !status.connected&&h('p',null,'Install or start Ollama and load the Parallax model. The research data and fund filters are available while the model is offline.'),
+      !status.connected&&!/low memory/.test(status.message)&&h('p',null,'Install or start Ollama and load the Parallax model. The research data and fund filters are available while the model is offline.'),
       !status.connected&&external('Local AI setup','https://github.com/ujvamsi23-create/market-sentanalyst/blob/main/tools/OPERATIONS.md#local-ai'),
       notice(error),h('div',{className:'tools'},!status.connected&&button('Check model',refresh,'pill',{disabled:busy}),button('Close',close,'ghost')));
   }

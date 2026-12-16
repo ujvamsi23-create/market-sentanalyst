@@ -1,7 +1,10 @@
 'use strict';
 
 const endpoint = 'http://127.0.0.1:11434';
-const supported = ['parallax-research:latest', 'qwen3.5:4b', 'qwen3.5:9b', 'qwen3.5:2b', 'qwen3.5:0.8b'];
+const supported = ['qwen3.5:9b', 'parallax-research:latest', 'qwen3.5:4b', 'qwen3.5:2b', 'qwen3.5:0.8b'];
+// Leave room for the database, quote workers and browser during CPU inference.
+const memoryGiB = [9, 5, 5, 3.5, 2.5];
+const memoryMessage='Local AI paused for low memory. Parallax retries automatically. Calculator and source data remain available.';
 const nse = 'https://www.nseindia.com/all-reports';
 const fault = (status, message, retryMs) => Object.assign(new Error(message), {status, retryMs});
 const format = {
@@ -58,16 +61,18 @@ function parseReport(content, sources, model, now = Date.now()) {
   return {blocks, suggestions: [], model, generatedAt: new Date(now).toISOString()};
 }
 
-function createLocalAI({request=fetch, now=Date.now} = {}) {
+function createLocalAI({request=fetch, now=Date.now, freeMemory=require('node:os').freemem} = {}) {
+  const fits=tag=>freeMemory()>=memoryGiB[supported.indexOf(tag)]*2**30;
   let health=null, pending=null, checked=0, running=false;
   async function status() {
-    if (health && now()-checked<15000) return health;
+    if (health && now()-checked<15000 && (!health.ready||running||fits(health.model))) return health;
     if (!pending) pending=(async()=>{
       try {
         const response=await request(endpoint+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(2000)});
         if (!response.ok) throw Error('Ollama status unavailable');
         const names=new Set((await response.json()).models.map(m=>m.name));
-        const model=supported.find(tag=>names.has(tag));
+        const model=supported.find(tag=>names.has(tag)&&fits(tag));
+        if(!model&&supported.some(tag=>names.has(tag)))return {ready:false,message:memoryMessage};
         return model ? {ready:true,model} : {ready:false,message:'Ollama is running. The Parallax research model is still needed.'};
       } catch { return {ready:false,message:'The local model is starting or unavailable. The desk can still use published data.'}; }
     })().then(value=>{checked=now();health=value;return value;}).finally(()=>{pending=null;});
@@ -75,11 +80,12 @@ function createLocalAI({request=fetch, now=Date.now} = {}) {
   }
   async function chat(session, prompt, extra, schema, limit=450, window=4096) {
     if (running) throw fault(429,'The local model is working on another request. Try again shortly.',90000);
+    if (!fits(session.model))throw fault(503,memoryMessage,30000);
     running=true;
     try {
       const res=await request(endpoint+'/api/chat',{method:'POST',redirect:'error',
         headers:{'Content-Type':'application/json'},signal:AbortSignal.any([session.abort.signal,AbortSignal.timeout(165000)]),
-        body:JSON.stringify({model:session.model,stream:false,think:false,keep_alive:'90s',format:schema,
+        body:JSON.stringify({model:session.model,stream:false,think:false,keep_alive:0,format:schema,
           options:{num_ctx:window,num_predict:limit,temperature:0.15,top_p:0.85,repeat_penalty:1.08},
           messages:[{role:'system',content:instructions},{role:'user',content:prompt+extra}]})});
       if (!res.ok) throw Error('Model error');

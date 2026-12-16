@@ -1,6 +1,8 @@
 {
-  "version": "1.9.0",
+  "version": "1.9.1",
   "highlights": [
+    "Local AI selects the largest supported Qwen model that fits available RAM, pauses under pressure and releases memory after each answer.",
+    "Gemini backup can now prefer Pro when your project supports it. Flash remains the default.",
     "Explore equity, NAV and index charts with period returns, date and price tooltips, keyboard inspection and expanded views. Stocks support lines, candles, RSI, volume and trend overlays.",
     "Ask Market chat on AI desk about NSE news, indices, stocks and funds. A locally trained classifier selects evidence and a built-in calculator handles common financial questions.",
     "Enable optional Gemini backup for this tab. On local chat failure, Google receives the question, recent chat context and relevant public observations. Quotas or charges may apply.",

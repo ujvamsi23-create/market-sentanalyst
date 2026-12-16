@@ -10,6 +10,8 @@ The optional **Gemini backup** dialog enables Google requests for chat only if l
 
 The bundled question classifier uses 175 training questions across nine topics. Run `node tools/train-chat.cjs` to rebuild it and check 36 held-out examples. The score measures topic selection. Qwen’s base weights stay unchanged.
 
+When available, Parallax selects an installed Qwen3.5 9B model with at least 9 GiB free, the standard 4B preset with 5 GiB, 2B with 3.5 GiB or 0.8B with 2.5 GiB. It pauses generation if none fits and checks again automatically. Gemini backup defaults to Flash. Select **Prefer Gemini Pro if available** to use a listed Pro model on fallback. Pro may cost more.
+
 ### Windows 10 or 11 from a fresh installation
 
 Open **PowerShell** and install Git. Accept any Windows installer prompts.

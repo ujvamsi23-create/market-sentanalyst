@@ -60,7 +60,7 @@
 .market-chat-composer textarea {display: block; margin: 4px 0 0; min-height: 58px; width: 100%; resize: vertical}
 .market-chat-composer button {min-height: 42px; background: #3e2930; border-color: #a46f56; color: #ffe1ce}
 .market-chat-dialog {background: #1c1823; overflow-wrap: anywhere}
-.market-chat-dialog input {display: block; width: 100%}
+.market-chat-dialog input[type=password] {display: block; width: 100%}
 @media (max-width: 540px) {
   .market-chat-composer {grid-template-columns: 1fr}
   .market-chat-composer button {justify-self: end}

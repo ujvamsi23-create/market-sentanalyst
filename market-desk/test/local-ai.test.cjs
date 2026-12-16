@@ -1,7 +1,25 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {createLocalAI}=require('../local-ai.cjs');
+const {createLocalAI:factory}=require('../local-ai.cjs');
+const createLocalAI=options=>factory({freeMemory:()=>12*2**30,...options});
+
+test('Model choice respects changing memory and releases the runner after use',async()=>{
+  let time=0,gib=10,calls=0;
+  const ai=createLocalAI({freeMemory:()=>gib*2**30,now:()=>time,request:async(url,o)=>{
+    if(url.endsWith('/tags'))return Response.json({models:['qwen3.5:9b','parallax-research:latest','qwen3.5:2b'].map(name=>({name}))});
+    calls++;assert.equal(JSON.parse(o.body).keep_alive,0);
+    return Response.json({message:{content:'{"sections":[{"heading":"Example","text":"OK","sources":[]}]}' }});
+  }});
+  assert.equal((await ai.status()).model,'qwen3.5:9b');
+  gib=6;assert.equal((await ai.status()).model,'parallax-research:latest');
+  gib=4;assert.equal((await ai.status()).model,'qwen3.5:2b');
+  gib=1;assert.equal((await ai.status()).ready,false);
+  const session={model:'qwen3.5:2b',abort:new AbortController()};
+  await assert.rejects(ai.generate(session,'hello'),/low memory/);assert.equal(calls,0);
+  time+=30000;gib=6;assert.equal((await ai.status()).ready,true);
+  await ai.generate(session,'hello');assert.equal(calls,1);
+});
 
 test('Research uses loopback and cites only supplied sources',async()=>{
   const requests=[];

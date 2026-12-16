@@ -5,7 +5,8 @@ const MarketChat=(()=>{
   const providerNames={local:'Local AI',gemini:'Gemini backup',desk:'Desk sources'};
   const stamp=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
 
-  function BackupDialog({enabled,save,close}){
+  function BackupDialog({enabled,save,close,preferPro}){
+    const [pro,setPro]=useState(preferPro);
     const dialog=useRef(null),[key,setKey]=useState('');
     useEffect(()=>{dialog.current.showModal();},[]);
     return h('dialog',{ref:dialog,className:'key-dialog market-chat-dialog','aria-labelledby':'market-chat-backup-title',onClose:close},
@@ -13,11 +14,13 @@ const MarketChat=(()=>{
       h('p',null,'If Local AI is unavailable or fails to answer, the desk sends your current question, up to three recent exchanges and relevant public market context to Google Gemini.'),
       h('p',null,'The desk does not automatically send your private account, watchlist or journal data. Avoid entering sensitive information in chat. Google API quotas or charges may apply.'),
       h('p',null,'Your API key stays in memory until you sign out, reload or turn off backup.'),
-      h('form',{onSubmit:event=>{event.preventDefault();if(key.trim()){save(key);close();}}},
+      h('form',{onSubmit:event=>{event.preventDefault();if(enabled||key.trim()){save(key.trim()||null,pro);close();}}},
+        h('label',{className:'check'},h('input',{type:'checkbox',checked:pro,onChange:e=>setPro(e.target.checked)}),'Prefer Gemini Pro if available'),
+        h('p',{className:'muted'},'Pro may cost more. Flash is the default. If your project has no Pro model, the desk uses Flash.'),
         h('label',null,enabled?'Replace Gemini API key':'Gemini API key',
           h('input',{type:'password',value:key,onChange:event=>setKey(event.target.value),autoComplete:'off',spellCheck:false,maxLength:256})),
         h('div',{className:'tools'},
-          h('button',{type:'submit',className:'pill',disabled:!key.trim()},enabled?'Replace key':'Enable backup'),
+          h('button',{type:'submit',className:'pill',disabled:!enabled&&!key.trim()},enabled?'Save changes':'Enable backup'),
           enabled&&h('button',{type:'button',className:'ghost',onClick:()=>{save('');close();}},'Turn off backup'),
           h('button',{type:'button',className:'ghost',onClick:close},'Close'))));
   }
@@ -56,7 +59,7 @@ const MarketChat=(()=>{
       h('header',{className:'market-chat-header'},
         h('div',null,h('h2',{id:'market-chat-heading'},'Market chat'),h('p',null,'Ask about Indian markets, NSE headlines and the desk’s latest data.')),
         h('div',{className:'market-chat-actions'},
-          h('span',{className:'market-chat-status','data-ready':Boolean(status.connected)},status.connected?'Local AI ready':status.connected===false&&status.message?'Local AI unavailable':'Local AI not connected'),
+          h('span',{className:'market-chat-status','data-ready':Boolean(status.connected),title:status.message||status.model},status.connected?'Local AI ready':/low memory/.test(status.message)?'Local AI paused · low memory':status.message?'Local AI unavailable':'Checking Local AI…'),
           h('button',{type:'button',className:'pill',onClick:()=>setBackupOpen(true),'aria-haspopup':'dialog'},backupEnabled?'Gemini backup on':'Gemini backup'),
           h('button',{type:'button',className:'ghost',onClick:()=>{clear();setQuestion('');input.current.focus();},disabled:!turns.length&&!pending&&!error},'Clear chat'))),
       !turns.length&&!pending&&h('div',{className:'market-chat-examples',role:'group','aria-label':'Example questions'},examples.map(example=>
@@ -68,6 +71,6 @@ const MarketChat=(()=>{
       h('form',{className:'market-chat-composer',onSubmit:submit},
         h('label',null,'Market question',h('textarea',{ref:input,value:question,onChange:event=>setQuestion(event.target.value),rows:2,maxLength:600,placeholder:'Ask a market or NSE news question'})),
         h('button',{type:'submit',className:'pill',disabled:!question.trim()||Boolean(pending)},'Send question')),
-      backupOpen&&h(BackupDialog,{enabled:backupEnabled,save:setBackup,close:()=>setBackupOpen(false)}));
+      backupOpen&&h(BackupDialog,{enabled:backupEnabled,preferPro:chat.preferPro,save:setBackup,close:()=>setBackupOpen(false)}));
   };
 })();

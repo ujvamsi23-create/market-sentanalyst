@@ -25,15 +25,20 @@ function symbolsFor(text,directory){
   }
   return [...out.values()];
 }
-async function gemini({key,prompt,sources,signal,request=fetch}){
+function chooseBackup(models,preferPro){
+  const supported=(models||[]).filter(m=>m.supportedGenerationMethods?.includes('generateContent')
+    && /^models\/gemini-\d+(?:\.\d+)?-(?:pro|flash(?:-lite)?)(?:-preview)?$/.test(m.name)).map(m=>m.name.slice(7));
+  const rank=name=> (name.includes('-pro')?0:name.includes('-lite')?4:2)+Number(name.endsWith('-preview'));
+  return supported.filter(name=>preferPro||!name.includes('-pro'))
+    .sort((a,b)=>rank(a)-rank(b)||b.localeCompare(a,'en',{numeric:true}))[0];
+}
+async function gemini({key,prompt,sources,signal,preferPro=false,request=fetch}){
   const root='https://generativelanguage.googleapis.com/v1beta/models';
   const headers={'x-goog-api-key':key,'Content-Type':'application/json'};
   const settings={headers,redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(55000)])};
   const listing=await request(root+'?pageSize=1000',settings);
   if(!listing.ok)throw fault(listing.status,'Gemini unavailable');
-  const names=(await listing.json()).models?.filter(m=>m.supportedGenerationMethods?.includes('generateContent')
-    && /^models\/gemini-\d+(?:\.\d+)?-flash(?:-lite)?$/.test(m.name)).map(m=>m.name.slice(7))||[];
-  const model=names.sort((a,b)=>Number(a.endsWith('-lite'))-Number(b.endsWith('-lite'))||b.localeCompare(a,'en',{numeric:true}))[0];
+  const model=chooseBackup((await listing.json()).models,preferPro);
   if(!model)throw fault(502,'No supported model');
   const schema={type:'OBJECT',properties:{sections:{type:'ARRAY',items:{type:'OBJECT',properties:{
     heading:{type:'STRING'},text:{type:'STRING'},sources:{type:'ARRAY',items:{type:'INTEGER'}}
@@ -149,7 +154,7 @@ function createChat({localAI,directory,stockQuote,instrumentEvidence,headlines,m
       signal.throwIfAborted();
       await verify();
       signal.throwIfAborted();
-      try{return validate(await backup({key,prompt,sources,signal}),'gemini');}
+      try{return validate(await backup({key,prompt,sources,signal,preferPro:body.preferPro===true}),'gemini');}
       catch(e){
         signal.throwIfAborted();
         notice=e.status===429?'Gemini quota reached.': [400,401,403].includes(e.status)?'Gemini rejected the request. Check the key and model access.':'Gemini could not provide a verified answer.';
@@ -159,4 +164,4 @@ function createChat({localAI,directory,stockQuote,instrumentEvidence,headlines,m
     return desk(blocks.length?blocks:[{text:'Try again | No matching observations are available. Try an NSE ticker, an AMFI code or a calculation with all inputs.',citations:[]}],[notice,...gaps].join(' '));
   };
 }
-module.exports={createChat,gemini,symbolsFor};
+module.exports={createChat,gemini,symbolsFor,chooseBackup};

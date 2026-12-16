@@ -1,6 +1,15 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createChat,gemini,symbolsFor}=require('../market-chat.cjs');
+test('Gemini Pro requires explicit selection, with Flash for projects without Pro access',()=>{
+  const {chooseBackup}=require('../market-chat.cjs');
+  const list=['gemini-3.1-pro-preview','gemini-2.5-flash','gemini-3.1-pro-image','gemini-2.5-flash-lite']
+    .map(name=>({name:'models/'+name,supportedGenerationMethods:['generateContent']}));
+  assert.equal(chooseBackup(list,false),'gemini-2.5-flash');
+  assert.equal(chooseBackup(list,true),'gemini-3.1-pro-preview');
+  assert.equal(chooseBackup(list.slice(1),true),'gemini-2.5-flash');
+  assert.equal(chooseBackup(list.slice(0,1),false),undefined);
+});
 const {rangeStart}=require('../public/charts.js');
 const {chartEvidence,chartRequest}=require('../decision-desk.cjs');
 const now=()=>Date.parse('2026-03-10T09:00:00Z');
