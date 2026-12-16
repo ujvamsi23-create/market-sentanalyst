@@ -102,7 +102,7 @@ function createLocalAI({request=fetch, now=Date.now} = {}) {
     const sources=sourceList(context.sources);
     const extra='\nAvailable source numbers and titles:\n'+sources.map((source,index)=>
       (index+1)+'. '+JSON.stringify(source.title)).join('\n');
-    const raw=context.morning?await chat(session,prompt,extra,morningFormat,360,2048):await chat(session,prompt,extra,format);
+    const raw=context.morning?await chat(session,prompt,extra,morningFormat,360,2048):await chat(session,prompt,extra,format,context.conversation?600:450);
     try {
       const report=parseReport(raw,sources,session.model,now());
       if (!context.morning) return report;
@@ -115,4 +115,4 @@ function createLocalAI({request=fetch, now=Date.now} = {}) {
   return {status,generate,busy:()=>running};
 }
 
-module.exports={createLocalAI,parseReport,nse};
+module.exports={createLocalAI,parseReport,nse,sourceList};

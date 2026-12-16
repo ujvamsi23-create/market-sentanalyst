@@ -88,17 +88,20 @@ test('Benchmark headlines follow the selected chart interval and shared dates',(
   assert.ok(text.includes('5 sessions'));
 });
 
-test('Index tiles use calendar days and report the plotted return',()=>{
+test('Index workspace uses calendar days, plotted return and index point units',()=>{
   const vm=require('node:vm'),file=path.join(__dirname,'../public/research.js');
   const row={name:'NIFTY',symbol:'NIFTY',price:110,changePct:-99,history:[
     {date:'2026-12-04',close:50},{date:'2026-12-07',close:100},{date:'2026-12-11',close:110}]};
-  const React={createContext:()=>({}),useEffect:()=>{},useState:initial=>[
-    initial===30?5:typeof initial==='object'?{data:{indices:[row]}}:initial,()=>{}],
+  const React={createContext:()=>({}),useEffect:()=>{},useId:()=>1,useRef:()=>({}),useState:initial=>[
+    initial==='All'?'5D':initial&&typeof initial==='object'?{data:{indices:[row]}}:initial,()=>{}],
     createElement:(type,props,...children)=>({type,props,children})};
-  const research=vm.runInNewContext(fs.readFileSync(file,'utf8')+';Research',{React});
-  const tile=research.Indices().children[0][0];
-  const text=JSON.stringify(tile.type(tile.props));
-  assert.ok(text.includes('+10% in view'));
+  const chart=fs.readFileSync(path.join(__dirname,'../public/charts.js'),'utf8');
+  const research=vm.runInNewContext(chart+'\n'+fs.readFileSync(file,'utf8')+';Research',{React,button:()=>null});
+  const workspace=research.Indices(),tile=workspace.children[1];
+  const figure=tile.type(tile.props),text=JSON.stringify(figure);
+  assert.match(text,/\+10\.00% in view/);
+  assert.match(text,/110\.00 pts/);
+  assert.equal(figure.children[2].children[0].props['aria-valuemax'],2);
   assert.ok(!text.includes('2026-12-04'));
-  assert.ok(text.includes('Sign in to TradingView'));
+  assert.ok(JSON.stringify(workspace).includes('Sign in to TradingView'));
 });

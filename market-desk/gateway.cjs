@@ -115,6 +115,18 @@ function gateway(services,mode){
   next();
  });
  app.get('/api/ai/session',api(async(req,res)=>res.json(await aiStatus())));
+ const chat=require('./market-chat.cjs').createChat({
+  localAI,directory,stockQuote,instrumentEvidence,headlines,macroHeadlines,
+  announcements:require('./research-news.cjs').announcements,
+  indices:require('./market-context.cjs').indices,
+  archive:()=>editions.read(clock(Date.now()).day,'news')?.items||[]
+ });
+ app.post('/api/ai/chat',api(async(req,res)=>{
+  const controller=new AbortController(),sid=token(req);
+  res.once('close',()=>controller.abort());
+  const report=await chat(req.body,controller,async()=>services.identity.call('me',{token:sid}));
+  if(!controller.signal.aborted)res.json(report);
+ }));
  app.get('/api/research/editions',api(async(req,res)=>res.json(editions.list(clock(Date.now()).day))));
  app.post('/api/ai/brief',api(async(req,res)=>{
   await requireModel(req);
@@ -124,7 +136,7 @@ function gateway(services,mode){
  async function instrumentEvidence(topic,symbol){
   if(topic==='fund'){
     const d=await require('./market-context.cjs').fundProfile(symbol);
-    return {name:d.name,asOf:d.asOf,plan:d.plan,returns:d.returns,risk:d.risk,holdings:d.holdings,portfolioDate:d.portfolioDate,
+    return {name:d.name,asOf:d.asOf,nav:d.nav,plan:d.plan,returns:d.returns,risk:d.risk,holdings:d.holdings,portfolioDate:d.portfolioDate,
       benchmark:d.benchmark,aumCr:d.aumCr,aumDate:d.aumDate,totalExpenseRatioPct:d.totalExpenseRatioPct,totalExpenseDate:d.totalExpenseDate,
       baseExpenseRatioPct:d.baseExpenseRatioPct,baseExpenseDate:d.baseExpenseDate,sources:d.sources,gaps:d.gaps};
   }

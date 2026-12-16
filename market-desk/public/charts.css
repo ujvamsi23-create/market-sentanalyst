@@ -116,3 +116,303 @@
     height: 135px;
   }
 }
+.price-history {
+  --price-up: #80dfbd;
+  --price-down: #ff9a9b;
+  --price-accent: var(--price-up);
+  min-width: 0;
+  background: #17171f;
+  border-color: #413948;
+}
+.price-history[data-direction=down] {--price-accent: var(--price-down)}
+.equity-returns {--price-up:var(--good);--price-down:var(--bad)}
+.price-history,.equity-chart {container-type:inline-size}
+@container (max-width: 590px) {
+  .series .price-history-ranges {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:0}
+  .series .price-history-ranges button {min-width:0;padding-inline:1px}
+}
+@container (max-width: 310px) {
+  .series .price-history-ranges {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+.price-history figcaption {align-items: start; flex-wrap: wrap}
+.price-history-headline {display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 12px; margin-top: 4px}
+.price-history-headline b {font: 600 clamp(28px, 4vw, 40px)/1 var(--display); font-variant-numeric: tabular-nums}
+.price-history-headline span {color: var(--price-accent)}
+.price-history-headline time {color: var(--mute); font: 12px var(--mono)}
+.price-history-tools,.price-history-ranges {display: flex; align-items: stretch; gap: 4px}
+.price-history-tools button,.price-history-ranges button {
+  border: 1px solid #514657;
+  border-radius: 5px;
+  background: #23212c;
+  color: var(--text);
+  font-size: 12px;
+  min-height: 34px;
+  padding: 4px 8px;
+}
+.price-history-tools button:disabled,.price-history-ranges button:disabled {opacity: .62}
+.price-history-tools button[aria-pressed=true],.price-history-ranges button[aria-pressed=true] {border-color: #b093d2; background: #362944}
+.price-history-ranges {overflow-x: auto; margin: 12px 0 10px; padding: 3px; scrollbar-width: thin}
+.price-history-ranges button {flex: 1 0 auto; min-width: 49px; display: grid; place-items: center; gap: 2px; padding: 4px 6px}
+.price-history-ranges button small {font: 11px/1.25 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap}
+.price-history-ranges small[data-direction=up] {color: var(--price-up)}
+.price-history-ranges small[data-direction=down] {color: var(--price-down)}
+.price-history-frame {display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 6px 9px}
+.price-history-plot,.price-history-scale {position: relative; height: clamp(190px, 28vw, 320px)}
+.price-history[data-expanded=true] :is(.price-history-plot,.price-history-scale) {height: clamp(280px, 48vh, 510px)}
+.price-history-plot {min-width: 0; border-radius: 4px; background: #111219; color: var(--price-accent); touch-action: pan-y; cursor: crosshair}
+.price-history-plot svg {width: 100%; height: 100%; display: block}
+.price-history-plot .grid-line {stroke: #2e2b39}
+.price-history-plot .series-line {stroke: currentColor; stroke-width: 2}
+.price-history-plot .cursor-line {stroke: #b5a8c5}
+.price-history-scale {display: grid; grid-template-areas: 'tick'; min-width: 52px; color: #c7bece; font: 11px var(--mono); text-align: right}
+.price-history-scale span {grid-area: tick; align-self: start; transform: translateY(-50%); position: relative}
+.price-history-dates {display: flex; justify-content: space-between; gap: 3px; color: #c7bece; font: 11px var(--mono)}
+.price-history-dot {position: absolute; width: 9px; height: 9px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px #111219; transform: translate(-50%,-50%); pointer-events: none}
+.price-history-tooltip {position: absolute; top: 10px; display: grid; gap: 2px; pointer-events: none; z-index: 1; transform: translateX(8px); background: #251f2e; color: #f4e8ff; border: 1px solid #55485f; border-radius: 6px; padding: 7px 9px; font: 11px var(--mono); white-space: nowrap}
+.price-history-tooltip[data-edge=right] {transform: translateX(calc(-100% - 8px))}
+.price-history-tooltip strong {font-size: 13px}
+@media (max-width: 540px) {
+  .price-history-dates span:nth-child(2):not(:last-child),.price-history-dates span:nth-child(4) {display: none}
+  .price-history-tools button,.price-history-ranges button {min-height: 37px}
+}
+
+/* Calculator and payoff studio */
+.strategy-calculator,
+.shell:has(> .strategy-monthlies) {
+  --strategy-field: #181820;
+  --strategy-border: #48434f;
+  --strategy-copper: #ffc49e;
+  --strategy-lavender: #d5c6ff;
+}
+
+.strategy-calculator > .grid {
+  align-items: stretch;
+}
+
+.strategy-calculator .card,
+.strategy-monthlies,
+.shell:has(> .strategy-monthlies) > .card:has(> .leg),
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) > .card {
+  background: linear-gradient(150deg, #26252f, #1b1b24 80%);
+  border-color: var(--strategy-border);
+}
+
+.strategy-comparison {
+  margin-bottom: 16px;
+}
+
+.strategy-scenario {
+  display: flex;
+  flex-direction: column;
+  --strategy-accent: var(--strategy-copper);
+}
+
+.strategy-scenario-b {
+  --strategy-accent: var(--strategy-lavender);
+}
+
+.strategy-scenario h2:before {
+  background: var(--strategy-accent);
+}
+
+.strategy-scenario > .gridform {
+  margin: 12px 0 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+
+.strategy-calculator :is(input[type="number"], select),
+.shell:has(> .strategy-monthlies) :is(.strategy-monthlies, .card:has(> .leg)) :is(input, select) {
+  min-width: 0;
+  background: var(--strategy-field);
+  border-color: #554e60;
+  color-scheme: dark;
+}
+
+.strategy-calculator label,
+.strategy-monthlies label,
+.shell > .card:has(> .leg) label {
+  min-width: 0;
+}
+
+.strategy-results,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .stats {
+  display: block;
+  margin: 16px 0;
+  border: 1px solid var(--strategy-border);
+  border-radius: 8px;
+  background: var(--strategy-field);
+}
+
+.strategy-scenario > .strategy-results,
+.strategy-scenario > .msg {
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+.strategy-metric,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .stat {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 18px;
+  min-width: 0;
+  padding: 10px 14px;
+}
+
+.strategy-metric + .strategy-metric {
+  border-top: 1px solid var(--strategy-border);
+}
+
+.strategy-metric dt,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .stat small {
+  color: #ddd5e5;
+  font: 500 14px/1.4 "Segoe UI", sans-serif;
+}
+
+.strategy-metric dd,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .stat strong {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 0 0 auto;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  color: var(--strategy-accent, var(--strategy-copper));
+  font: 600 clamp(16px, 1.7vw, 21px)/1.35 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.strategy-monthlies .strategy-metric:first-child dd {
+  color: var(--strategy-lavender);
+}
+
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .stat {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .stat + .stat {
+  border-top: 1px solid var(--strategy-border);
+}
+
+.strategy-mode {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--strategy-border);
+  border-radius: 9px;
+  background: var(--strategy-field);
+}
+
+.strategy-mode button {
+  min-height: 44px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.strategy-mode button[aria-pressed="true"] {
+  color: #ffe2cc;
+  border-color: #bd805e;
+  background: #463126;
+}
+
+.strategy-monthlies > .gridform {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 156px), 1fr));
+  align-items: end;
+}
+
+.strategy-monthlies > .strategy-contract-lookup {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.strategy-contract-lookup > button {
+  min-height: 43px;
+  white-space: nowrap;
+}
+
+.shell:has(> .strategy-monthlies) > .card:has(> .leg) > .leg {
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--strategy-border);
+  border-radius: 8px;
+  background: var(--strategy-field);
+}
+
+.strategy-comparison .series,
+.strategy-monthlies .series,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .series {
+  color: #f1eaf3;
+  background: #17171f;
+  border-color: var(--strategy-border);
+}
+
+.strategy-monthlies .series-axis,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .series-axis {
+  max-width: min(24vw, 145px);
+  align-items: start;
+}
+
+.strategy-monthlies .series-axis span,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .series-axis span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+.strategy-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  color: #ddd5e5;
+  font-size: 13px;
+}
+
+.strategy-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.strategy-legend span:before {
+  content: "";
+  width: 18px;
+  border-top: 2px solid #ffab78;
+}
+
+.strategy-legend span + span:before {
+  border-top: 2px dashed #b9a6ff;
+}
+
+.strategy-calculator td,
+.strategy-monthlies td,
+.shell:has(> .strategy-monthlies) > .grid:has(.gain-field) td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.strategy-calculator summary,
+.strategy-monthlies summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+@media (max-width: 540px) {
+  .strategy-monthlies > .strategy-contract-lookup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .strategy-calculator .series-axis,
+  .strategy-monthlies .series-axis,
+  .shell:has(> .strategy-monthlies) > .grid:has(.gain-field) .series-axis {
+    font-size: 11px;
+  }
+}

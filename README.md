@@ -4,6 +4,12 @@ Parallax is a local research application for Indian equities and mutual funds. O
 
 ## Run on your computer
 
+Open **AI desk → Market chat** to ask about an NSE symbol, a mutual fund by AMFI code, or dated news. Try “Check INFY RSI” or “CAGR from 100 to 150 in 3 years”. The on-device calculator handles supported calculations first. The chat uses Qwen through Ollama and can show the underlying evidence during an outage. Direct NSE announcements depend on exchange availability. Press headlines are separate from official filings.
+
+The optional **Gemini backup** dialog enables Google requests for chat only if local generation fails. Your current question, up to three earlier exchanges and selected public observations go to Google. Avoid entering personal information. Google quotas and charges can apply. The app keeps the key in memory until reload, sign-out or disabling backup. The app never automatically includes watchlist entries, portfolio details or notes in chat.
+
+The bundled question classifier uses 175 training questions across nine topics. Run `node tools/train-chat.cjs` to rebuild it and check 36 held-out examples. The score measures topic selection. Qwen’s base weights stay unchanged.
+
 ### Windows 10 or 11 from a fresh installation
 
 Open **PowerShell** and install Git. Accept any Windows installer prompts.

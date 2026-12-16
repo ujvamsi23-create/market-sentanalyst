@@ -6,7 +6,8 @@ const market=require('./market-context-data.json');
 const {indicators,regression,trendline}=require('./public/equity-chart.js');
 
 const dayMs=86400000;
-const chartPeriods=new Set([0,20,60,120]);
+const {rangeStart,periods}=require('./public/charts.js');
+const chartPeriods=new Set([0,20,60,120,...periods]);
 const round=n=>Number.isFinite(n)?Number(n.toFixed(4)):null;
 const istDay=now=>new Date(now+19800000).toISOString().slice(0,10);
 const fault=(status,message)=>Object.assign(new Error(message),{status});
@@ -206,7 +207,9 @@ function chartEvidence({symbol,period,anchors,through},quote){
     history=history.slice(0,index+1);
   }
   const computed=indicators(history);
-  const rows=period?computed.slice(-period):computed;
+  const start=typeof period==='string'?rangeStart(computed,period):Math.max(0,computed.length-(period||computed.length));
+  if(start<0)throw fault(422,'This period needs more dated observations.');
+  const rows=computed.slice(start);
   if(rows.length<2)throw fault(422,'At least two dated closes are needed for chart research.');
   const fit=regression(rows),last=rows.at(-1),first=rows[0];
   const highlight=anchors.map(date=>{

@@ -61,6 +61,9 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
  assert.equal((await request('/api/register',cred,null,{host:'untrusted.invalid:5001'})).status,403);
  const a=await request('/api/register',cred);assert.equal(a.status,200);assert.match(a.cookie,/HttpOnly/);assert.match(a.cookie,/SameSite=Strict/);assert.match(a.cookie,/Max-Age=/);
  const aCookie=a.cookie.split(';')[0];assert.equal(a.body.previousLogin,null);assert.equal(a.body.token,undefined);
+ assert.equal((await request('/api/ai/chat',{question:'2+2'},aCookie,{'X-Desk-User':'bob'})).status,409);
+ const calc=await request('/api/ai/chat',{question:'2+2'},aCookie,{'X-Desk-User':'alice'});
+ assert.equal(calc.status,200);assert.equal(calc.body.model,'Local calculator');
  const b=await request('/api/register',{...cred,username:'bob'});assert.equal(b.status,200);const bCookie=b.cookie.split(';')[0];
  assert.equal((await request('/api/book/save',{kind:'Journal',symbol:'TCS',note:'test-only thesis',owner:'bob'},aCookie)).body.entries[0].symbol,'TCS');
  const saved=await request('/api/book/save',{kind:'Watchlist',symbol:'INFY',note:'Offline watchlist',instrument:'stock'},aCookie);

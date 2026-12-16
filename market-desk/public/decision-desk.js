@@ -33,26 +33,30 @@ const DecisionDesk=(()=>{
       h('header',null,h('div',null,h('small',{className:'kicker'},'Priority '+(index+1)+' · '+(item.holding?'Holding':'Watchlist')),
         h('h3',null,item.name),h('div',{className:'muted'},item.symbol+(item.exposure?' · '+item.exposure:''))),
         button('Open',()=>inspect(item.symbol,item.kind),'pill',{'aria-label':'Open '+item.symbol})),
-      h('strong',{className:'decision-action'},item.action),
-      h('dl',null,labeled('Reason',item.reason),labeled('Market data',evidence),company&&labeled('Company data',company),holding&&labeled('Position',holding),labeled('Risk',item.risk),labeled('Reassess when',item.invalidation)),
-      news.length>0&&h('ul',{className:'decision-sources','aria-label':'Related public news'},news.map(n=>head(n.title,n.publisher,n.published,n.url))));
+      h('div',{className:'decision-call'},h('strong',{className:'decision-action'},item.action),
+        h('p',null,item.reason),h('p',null,h('strong',null,'Risk · '),item.risk)),
+      holding,
+      h('details',{className:'decision-facts'},h('summary',null,'Evidence and reassessment',news.length?' · '+news.length+(news.length===1?' news link':' news links'):''),
+        h('dl',null,labeled('Market data',evidence),company&&labeled('Company data',company),labeled('Reassess when',item.invalidation)),
+        news.length>0&&h('ul',{className:'decision-sources','aria-label':'Related public news'},news.map(n=>head(n.title,n.publisher,n.published,n.url)))));
   }
-  function Driver({item}){
+  function Driver({item,horizon}){
     return h('article',{className:'card decision-driver'},h('h3',null,item.name),
-      h('dl',null,labeled('Next few sessions',item.near),labeled('Next few quarters',item.long)),
-      item.headlines.length?h('ul',{className:'decision-sources'},item.headlines.map(n=>head(n.title,n.publisher,n.published,n.url))):
-        h('small',{className:'muted'},'No matching recent headlines are available.'));
+      h('p',null,item[horizon]),
+      item.headlines.length?h('details',null,h('summary',null,item.headlines.length===1?'1 recent headline':item.headlines.length+' recent headlines'),
+        h('ul',{className:'decision-sources'},item.headlines.map(n=>head(n.title,n.publisher,n.published,n.url)))):
+        h('small',{className:'muted'},'No matching news in the past 3 days.'));
   }
   function Page({revision,inspect,openWatchlist}){
     const {status,request,open,requestVersion}=Research.useSession();
     const [data,setData]=useState(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
     const [report,setReport]=useState(null),[loading,setLoading]=useState(false),[briefError,setBriefError]=useState('');
-    const [filter,setFilter]=useState('All');
+    const [filter,setFilter]=useState('All'),[horizon,setHorizon]=useState('near'),[pending,setPending]=useState(true);
     const [review,setReview]=useState(null),[reviewBusy,setReviewBusy]=useState(false),[reviewError,setReviewError]=useState('');
     useEffect(()=>{
       let active=true;
-      setError('');
-      request('decision-desk').then(value=>{if(active)setData(value);}).catch(e=>{if(active)setError(e.message);});
+      setError('');setPending(true);
+      request('decision-desk').then(value=>{if(active)setData(value);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setPending(false);});
       return ()=>{active=false;};
     },[revision,refresh]);
     useEffect(()=>{if(!status.connected){setReport(null);setBriefError('');setReview(null);setReviewError('');}},[status.connected]);
@@ -79,20 +83,22 @@ const DecisionDesk=(()=>{
     const held=(data?.items||[]).filter(item=>item.holding);
     const valued=held.filter(item=>item.position?.value!=null).length;
     return h('div',{className:'decision-desk'},
+      h(MarketChat),
       h('section',{'aria-labelledby':'decision-queue'},h('header',{className:'decision-heading'},
         h('div',null,h('h2',{id:'decision-queue'},'Research priorities'),
           data&&h('small',{className:'muted'},'Local ranking · '+date(data.asOf))),
-        h('div',{className:'tools'},button('Open watchlist',openWatchlist,'pill'),button('Refresh',()=>{setReview(null);setReviewError('');setRefresh(n=>n+1);},'pill'),
+        h('div',{className:'tools'},button('Open watchlist',openWatchlist,data?.items.length?'pill':'btn'),button(pending?'Refreshing…':'Refresh',()=>{setReview(null);setReviewError('');setRefresh(n=>n+1);},'pill',{disabled:pending}),
           data?.items.length?button(reviewBusy?'Reviewing…':'Review top priorities with local AI',status.connected?reviewQueue:open,'pill',
             {disabled:reviewBusy||data.revision!==revision}):null)),
-        error?h('p',{role:'status',className:'msg'},error):!data&&h('p',{role:'status',className:'muted'},'Loading local priorities…'),
+        error?h('p',{role:'status',className:'msg'},error):!data&&h('div',{role:'status',className:'decision-loading'},'Checking your saved instruments and recent headlines…'),
         data&&(data.items.length?
           h(React.Fragment,null,h('div',{className:'tools',role:'group','aria-label':'Filter priorities'},
             ['All','Holdings','Watchlist'].map(label=>button(label,()=>setFilter(label),'pill',{key:label,'aria-pressed':filter===label}))),
             filter==='Holdings'&&h('small',{className:'muted'},held.length+' holdings · '+valued+' with dated valuations. Unrealized results use your average cost and exclude fees and taxes.'),
             shown.length?h('ol',{className:'decision-rows'},shown.map(({item,index})=>h(Row,{key:item.kind+':'+item.symbol,item,index,inspect}))):
               h('p',{className:'muted'},'No instruments match this filter.')):
-          h('p',{className:'muted'},'Add equities or funds in Watchlist. Mark an instrument as held to prioritize its risk checks.')),
+          h('div',{className:'decision-empty'},h(Icon,{name:'Watchlist'}),h('div',null,h('strong',null,'Your watchlist is empty'),
+            h('p',null,'Save an equity or fund to see its risks here. Mark holdings for a valuation and priority review.')))),
         reviewBusy&&h('p',{role:'status',className:'muted'},'The local model is reviewing up to four ranked instruments.'),
         reviewError&&h('p',{role:'status',className:'msg'},reviewError),
         review?.revision===revision&&h('div',{className:'card decision-brief'},h('h3',null,'Local AI priority review'),
@@ -101,10 +107,12 @@ const DecisionDesk=(()=>{
         h('div',null,h('h2',{id:'decision-macro'},'Macro decision brief'),
           h('small',{className:'muted'},'Local AI reads the dated public macro evidence on this computer.')),
         status.connected?button(loading?'Researching…':'Research public markets',generate,'pill',{disabled:loading}):button('Local AI status',open,'pill')),
-        data&&h('div',{className:'decision-drivers'},data.macro.map(item=>h(Driver,{key:item.name,item}))),
         briefError&&h('p',{role:'status',className:'msg'},briefError),
         loading&&h('p',{role:'status',className:'muted'},'Checking dated public sources…'),
-        report&&h('div',{className:'card decision-brief'},h(Research.Answer,{report}))));
+        report&&h('div',{className:'card decision-brief'},h(Research.Answer,{report})),
+        data&&h('div',{className:'tools',role:'group','aria-label':'Macro outlook'},
+          ...[['near','Next few sessions'],['long','Next few quarters']].map(([id,label])=>button(label,()=>setHorizon(id),'pill',{key:id,'aria-pressed':horizon===id}))),
+        data&&h('div',{className:'decision-drivers'},data.macro.map(item=>h(Driver,{key:item.name,item,horizon})))));
   }
   return {Page};
 })();

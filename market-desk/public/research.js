@@ -40,12 +40,14 @@ const Research=(()=>{
   function Provider({user,children}){
     const [status,setStatus]=useState({connected:false}),[open,setOpen]=useState(false),[error,setError]=useState('');
     const [answers,setAnswers]=useState({}), requestVersion=useRef(0);
+    const [chatTurns,setChatTurns]=useState([]),[chatPending,setChatPending]=useState(''),[chatError,setChatError]=useState('');
+    const [backupEnabled,setBackupEnabled]=useState(false), backupKey=useRef(''), chatRequest=useRef(null);
     const news=useResource('/api/research/news',300000);
-    async function request(action,body){
+    async function request(action,body,signal){
       const headers={'X-Desk-User':user.username};
       if(body)headers['Content-Type']='application/json';
       if(action==='session')headers['X-Desk-Poll']='1';
-      const r=await fetch('/api/ai/'+action,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});
+      const r=await fetch('/api/ai/'+action,{method:body?'POST':'GET',headers,signal,...(body?{body:JSON.stringify(body)}:{})});
       const value=await r.json();if(!r.ok){if(r.status===401||r.status===409)window.dispatchEvent(new Event('desk-signout'));throw Error(value.error||'Research failed.');}
       return value;
     }
@@ -64,13 +66,42 @@ const Research=(()=>{
       document.addEventListener('visibilitychange',onVisible);
       return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
     },[user.username]);
+    useEffect(()=>()=>{chatRequest.current?.abort();chatRequest.current=null;backupKey.current='';},[]);
+    function setBackup(key){
+      if(chatRequest.current){chatRequest.current.abort();chatRequest.current=null;setChatPending('');}
+      backupKey.current=key.trim();
+      setBackupEnabled(Boolean(backupKey.current));
+    }
+    function clearChat(){
+      chatRequest.current?.abort();
+      chatRequest.current=null;
+      setChatTurns([]);setChatPending('');setChatError('');
+    }
+    async function sendChat(input){
+      const question=input.trim().slice(0,600);
+      if(!question||chatRequest.current)return;
+      const controller=new AbortController();
+      chatRequest.current=controller;
+      setChatPending(question);setChatError('');
+      const history=chatTurns.slice(-3).map(({question,report})=>({question,
+        answer:(report.blocks||[]).map(block=>block.text).join('\n').slice(0,600)}));
+      try{
+        const report=await request('chat',{question,history,...(backupKey.current?{geminiKey:backupKey.current}:{})},controller.signal);
+        if(chatRequest.current===controller)setChatTurns(turns=>[...turns,{question,report}].slice(-30));
+      }catch(err){
+        if(chatRequest.current===controller)setChatError(err.message);
+      }finally{
+        if(chatRequest.current===controller){chatRequest.current=null;setChatPending('');}
+      }
+    }
     async function change(action,body){
       const id=++requestVersion.current;
       const res=await request(action,body);
       if(id===requestVersion.current){setStatus(res);setAnswers({});setError('');}
       return res;
     }
-    const value={status,setStatus,request,change,open:()=>setOpen(true),answers,setAnswers,news,error,requestVersion};
+    const chat={turns:chatTurns,pending:chatPending,error:chatError,backupEnabled,send:sendChat,clear:clearChat,setBackup};
+    const value={status,setStatus,request,change,open:()=>setOpen(true),answers,setAnswers,news,error,requestVersion,chat};
     return h(Session.Provider,{value},children,open&&h(KeyDialog,{close:()=>setOpen(false)}));
   }
   function KeyDialog({close}){
@@ -135,26 +166,18 @@ const Research=(()=>{
     }
     return h('div',{className:'ask-panel'},button(busy?'Researching sources…':'Research '+symbol+' with Local AI',ask,'ghost',{disabled:busy}),notice(error),h(Answer,{report:ctx.answers[id]}));
   }
-  function IndexTile({row}){
-    const [period,P]=useState(30);
-    const history=row.history.filter(r=>Number.isFinite(r.close)&&r.close>0);
-    const cutoff=Date.parse(history.at(-1)?.date)-(period-1)*86400000;
-    const rows=history.filter(r=>Date.parse(r.date)>=cutoff),values=rows.map(r=>r.close);
-    const lo=Math.min(...values),hi=Math.max(...values),enough=values.length>=2;
-    const move=enough?(values.at(-1)/values[0]-1)*100:null;
-    const pts=values.map((v,i)=>[i*320/(values.length-1||1),hi===lo?34:60-(v-lo)*52/(hi-lo)].join(',')).join(' ');
-    return h('section',{className:'index-tile'},h('div',{className:'index-title'},h('h3',null,row.name),
-      h('span',{className:enough?(move>=0?'positive':'negative'):'muted'},enough?(move>0?'+':'')+num(move)+'% in view':'Range return unavailable')),
-      h('strong',null,num(row.price)),enough?h('svg',{viewBox:'0 0 320 70',preserveAspectRatio:'none',role:'img','aria-label':row.name+' daily closes in index points'},h('polygon',{points:'0,70 '+pts+' 320,70'}),h('polyline',{points:pts})):h('small',null,'Waiting for two dated closes.'),
-      h('div',{className:'index-tools'},[5,30,90].map(n=>h('button',{key:n,'aria-pressed':period===n,'aria-label':n+' calendar days',onClick:()=>P(n)},n+'D'))),
-      h('small',null,rows.at(-1)?.date||'No dated close'),
-      h('details',{className:'index-links'},h('summary',null,'Charts & source'),
-        h('div',{className:'source-links'},external('TradingView',row.tradingViewUrl),external('Google Finance',row.googleFinanceUrl),tradingViewSignIn()),
-        h('small',null,(rows[0]?.date||'—')+' – '+(rows.at(-1)?.date||'—')+' · '+row.delivery+' · ',external(row.source,row.url))));
-  }
   function Indices(){
-    const v=useResource('/api/research/indices');
-    return v.data?h('div',{className:'indices'},v.data.indices.map(r=>h(IndexTile,{key:r.symbol,row:r}))):h(Pending,{value:v,label:'index observations'});
+    const v=useResource('/api/research/indices',300000),[selected,choose]=useState('');
+    if(!v.data)return h(Pending,{value:v,label:'index observations'});
+    const rows=v.data.indices,row=rows.find(r=>r.symbol===selected)||rows[0];
+    if(!row)return h('p',{className:'muted'},'No index series available.');
+    return h('div',{className:'index-workspace'},
+      h('div',{className:'tools',role:'group','aria-label':'Choose an index'},rows.map(r=>button(
+        h(React.Fragment,null,r.name,' · ',num(r.price),' ',h('span',{className:r.changePct<0?'negative':'positive'},(r.changePct>0?'+':'')+num(r.changePct)+'%')),
+        ()=>choose(r.symbol),'pill',{key:r.symbol,'aria-pressed':row.symbol===r.symbol}))),
+      h(DeskCharts.PriceHistory,{rows:row.history,key:row.symbol,indexName:row.name}),
+      h('small',{className:'muted'},row.delivery,' · ',external(row.source,row.url)),
+      h('div',{className:'source-links'},external('TradingView',row.tradingViewUrl),external('Google Finance',row.googleFinanceUrl),tradingViewSignIn()));
   }
   function Morning(){
     const ctx=useContext(Session),s=ctx.status;

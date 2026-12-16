@@ -14,13 +14,13 @@ function headlineFeed(mode){
   const seen=new Set();
   const items=rows.filter(row=>{
     const age=cutoff-Date.parse(row.published);
-    if(age<0||age>72*3600000||seen.has(row.title))return false;
+    if(!Number.isFinite(age)||age<0||age>72*3600000||seen.has(row.title))return false;
     seen.add(row.title);return true;
-  }).slice(0,mode?45:15);
+  }).slice(0,mode==='announcements'?1000:mode?45:15);
   return {items,asOf:new Date(cutoff).toISOString(),fetchedAt:fetchedAt||null};
  };
 }
-const headlines=headlineFeed(),macroHeadlines=headlineFeed('macro');
+const headlines=headlineFeed(),macroHeadlines=headlineFeed('macro'),announcements=headlineFeed('announcements');
 const topics=[
   ['Policy and rates',/\b(rbi|rates?|inflation|monetary|bonds?|rupee)\b/i,'Compare bank leadership with the broad index. Verify the policy date and decision.'],
   ['Global markets',/\b(global|oil|crude|fed|dollar|china|us|asia|commodity)\b/i,'Check the rupee and input-cost exposure of the companies on your watchlist.'],
@@ -78,4 +78,4 @@ function createMorningFeed(read=headlines,now=Date.now,editions){
   return {opening,tick};
 }
 const morning=createMorningFeed();
-module.exports={headlines,macroHeadlines,openingDigest:morning.opening,tickMorning:morning.tick,createMorningFeed,savedMorning};
+module.exports={headlines,macroHeadlines,announcements,openingDigest:morning.opening,tickMorning:morning.tick,createMorningFeed,savedMorning};

@@ -1,0 +1,68 @@
+.card.market-chat {
+  display: grid;
+  gap: 14px;
+  background: #191820;
+  border-color: #484052;
+  padding: clamp(14px, 2vw, 22px);
+}
+.market-chat-header,.market-chat-actions,.market-chat-examples,.market-chat-reply-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+}
+.market-chat-header {justify-content: space-between}
+.market-chat-header h2 {margin: 0 0 3px}
+.market-chat-header p,.market-chat-notice,.market-chat-reply-meta {color: #cbc0d4}
+.market-chat-header p {margin: 0; font-size: .9rem}
+.market-chat-actions {font-size: .8rem}
+.market-chat-actions button,.market-chat-examples button {min-height: 36px; white-space: normal; text-align: left}
+.market-chat-status {color: #ffc5a1; padding: 5px 0; white-space: nowrap}
+.market-chat-status[data-ready=true] {color: #9bdec5}
+.market-chat-examples .pill {font-size: .8rem; background: #242031; border-color: #514662; color: #e6dbf4}
+.market-chat-log:empty {display: none}
+.market-chat-log {
+  max-height: min(62vh, 540px);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 14px;
+  padding: 12px;
+  background: #131219;
+  border: 1px solid #3d3549;
+  border-radius: 8px;
+}
+.market-chat-turn {min-width: 0}
+.market-chat-question {
+  width: fit-content;
+  max-width: min(90%, 38rem);
+  margin: 0 0 8px auto;
+  padding: 7px 12px;
+  border: 1px solid #644b41;
+  border-radius: 8px;
+  background: #30221f;
+  color: #ffdec7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.market-chat-question strong {display: block; color: #ffc5a1; font-size: .78rem}
+.market-chat-reply {padding: 8px 12px; border-left: 2px solid #9577c2; overflow-wrap: anywhere}
+.market-chat-reply-meta {font-size: .8rem}
+.market-chat-reply-meta strong {color: #e9d9ff}
+.market-chat .market-chat-block h3 {margin: 10px 0 3px; color: #f1e9fa; font: 600 1.1rem var(--display)}
+.market-chat-block p {margin: 0 0 6px; white-space: pre-wrap}
+.market-chat-sources {margin: 4px 0; padding-left: 18px; font-size: .82rem}
+.market-chat-error,.market-chat-notice {margin: 4px 0; font-size: .85rem}
+.market-chat-error {color: #ffc0b0}
+.market-chat-composer {display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px}
+.market-chat-composer label {margin: 0; font-size: .82rem}
+.market-chat-composer textarea {display: block; margin: 4px 0 0; min-height: 58px; width: 100%; resize: vertical}
+.market-chat-composer button {min-height: 42px; background: #3e2930; border-color: #a46f56; color: #ffe1ce}
+.market-chat-dialog {background: #1c1823; overflow-wrap: anywhere}
+.market-chat-dialog input {display: block; width: 100%}
+@media (max-width: 540px) {
+  .market-chat-composer {grid-template-columns: 1fr}
+  .market-chat-composer button {justify-self: end}
+  .market-chat-log {padding: 8px}
+}

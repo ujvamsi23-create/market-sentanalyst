@@ -5,16 +5,25 @@
   const rupees = new Intl.NumberFormat('en-IN', {
     style: 'currency', currency: 'INR', maximumFractionDigits: 2
   });
+  const compactRupees = new Intl.NumberFormat('en-IN', {
+    style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 1
+  });
+  const scientificRupees = new Intl.NumberFormat('en-IN', {
+    style: 'currency', currency: 'INR', notation: 'scientific', maximumFractionDigits: 2
+  });
   const cash = value => rupees.format(value);
+  const chartCash = value => (Math.abs(value) >= 1e12 ? scientificRupees : compactRupees).format(value);
   const number = value => String(value ?? '').trim() === '' ? NaN : Number(value);
   const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const field = (label, value, onChange, props = {}) =>
     h('label', null, label, h('input', {
       type: 'number', step: 'any', min: 0, value, onChange: e => onChange(e.target.value), ...props
     }));
-  const metric = (name, value) => h('div', {className: 'stat'}, h('small', null, name), h('strong', null, value));
+  const metric = (name, value) => h('div', {className: 'strategy-metric'},
+    h('dt', null, name), h('dd', null, h('span', {title:value}, value)));
   const external = (label, url) => h('a', {href: url, target: '_blank', rel: 'noopener noreferrer'}, label);
-  const panel = (name, ...body) => h('section', {className: 'card'}, h('h2', null, name), ...body);
+  const panel = (name, className, ...body) =>
+    h('section', {className: 'card '+className}, h('h2', null, name), ...body);
 
   function monthlyPlan(values) {
     const isCall = values.mode === 'ACC';
@@ -103,15 +112,15 @@
     const units = n => isCall ? n.toLocaleString('en-IN') + ' shares' : cash(n);
     const remaining = Math.round((Date.parse(v.expiry) - Date.parse(todayIST())) / 86400000);
     const hasContract = /^[A-Z0-9][A-Z0-9&._-]{0,31}$/.test(v.symbol.trim()) && Number.isFinite(remaining) && remaining >= 0;
-    return panel('Monthly stock-option planner',
-      h('div', {className:'tools', 'aria-label':'Monthly strategy'}, ['ACC','CCP'].map((mode,i) =>
+    return panel('Monthly stock-option planner','strategy-monthlies',
+      h('div', {className:'tools strategy-mode',role:'group','aria-label':'Monthly strategy'}, ['ACC','CCP'].map((mode,i) =>
         h('button', {key:mode, type:'button', className:v.mode===mode?'btn':'ghost', 'aria-pressed':v.mode===mode,
           onClick:()=>{if(mode!==v.mode)setMode(mode);}}, i===0?'ACC · Share-covered call':'CCP · Cash-secured put'))),
       h('p', null, isCall ?
         'Hold the deliverable shares and write a monthly call at a price where you would sell them. Gains above the strike accrue to the option buyer.' :
         'Reserve the full strike value and write a monthly put at a price where you would buy the shares. A fall below the effective acquisition price creates a loss.'),
       h('p', {className:'muted'}, 'Use a published contract to fill expiry, strike and lot size. The dated close is an editable reference premium.'),
-      h('div',{className:'gridform'},
+      h('div',{className:'gridform strategy-contract-lookup'},
         h(InstrumentPicker,{label:'NSE underlying',value:v.symbol,onChange:x=>setField('symbol',x.toUpperCase()),
           onPick:r=>{setField('symbol',r.code);setLookup(o=>({symbol:r.code,revision:o.revision+1}));}}),
         h('button',{type:'button',className:'pill',disabled:!/^[A-Z0-9][A-Z0-9&._-]{0,31}$/.test(v.symbol.trim()),
@@ -132,9 +141,9 @@
         v.symbol.trim()+' · '+v.expiry+' · '+remaining+' calendar days to the entered expiry.' :
         'Enter a ticker and an upcoming listed expiry to identify the contract.'),
       model ? h(scope.React.Fragment,null,
-        h('div',{className:'stats'},metric(isCall?'Shares for delivery':'Cash for assignment',units(model.collateral)),
-          metric('Gross premium',cash(model.credit)),metric('Highest expiry P&L',cash(model.maxPnl)),
-          metric('Loss at stock price zero',cash(model.maxLoss)),metric('Gross break-even per share',model.breakEven===null?'No crossing':cash(model.breakEven))),
+        h('dl',{className:'strategy-results'},metric(isCall?'Shares for delivery':'Cash for assignment',units(model.collateral)),
+          metric('Gross premium',cash(model.credit)),metric('Best expiry P&L',cash(model.maxPnl)),
+          metric('Loss if stock falls to zero',cash(model.maxLoss)),metric('Break-even per share',model.breakEven===null?'No crossing':cash(model.breakEven))),
         h('p',{className:model.shortfall?'msg':'positive',role:'status'}, model.shortfall ?
           'Collateral shortfall of '+units(model.shortfall)+'. Reduce the lot count or increase cover.' :
           'Entered cover meets the '+units(model.collateral)+' delivery requirement. Confirm broker margin before placing a trade.'),
@@ -183,46 +192,49 @@
 
   function Scenario({id, data, set, result}) {
     const edit=(name,value)=>set(old=>({...old,[name]:value}));
-    return panel('Scenario '+id,
-      h('label',null,'Starting assumption',h('select',{value:data.preset,onChange:e=>set({...presets[e.target.value],preset:e.target.value})},
+    return panel('Scenario '+id,'strategy-scenario strategy-scenario-'+id.toLowerCase(),
+      h('label',null,'Scenario preset',h('select',{value:data.preset,onChange:e=>set({...presets[e.target.value],preset:e.target.value})},
         Object.keys(presets).map(name=>h('option',{key:name,value:name},name)))),
       h('div',{className:'gridform'},
         field(data.type==='loan'?'Principal borrowed (₹)':'Initial investment (₹)',data.principal,v=>edit('principal',v)),
-        field('Nominal annual rate (%)',data.rate,v=>edit('rate',v),{min:data.type==='loan'?0:-99.99,max:100}),
-        field('Term in full years',data.years,v=>edit('years',v),{min:1,max:60,step:1}),
+        field('Annual rate (%)',data.rate,v=>edit('rate',v),{min:data.type==='loan'?0:-99.99,max:100}),
+        field('Term (years)',data.years,v=>edit('years',v),{min:1,max:60,step:1}),
         data.type==='investment' && field('Month-end contribution (₹)',data.monthly,v=>edit('monthly',v))),
-      result?h('div',{className:'stats'},
-        metric(result.loan?'Monthly EMI':'Ending value',cash(result.loan?result.emi:result.balance)),
+      result?h('dl',{className:'strategy-results'},
+        metric(result.loan?'Monthly payment (EMI)':'Ending value',cash(result.loan?result.emi:result.balance)),
         metric(result.loan?'Total repayments':'Total invested',cash(result.paid)),
-        metric(result.loan?'Interest paid':'Investment gain / loss',cash(result.interest))) :
+        metric(result.loan?'Total interest':'Investment gain or loss',cash(result.interest))) :
         h('p',{className:'msg',role:'status'},'Check amounts, annual rate and a term of 1–60 full years.'));
   }
 
   function GrowthChart({a,b}) {
     const hYears=Math.max(a.rows.at(-1).year,b.rows.at(-1).year);
     const max=Math.max(1,...a.rows.concat(b.rows).map(r=>r.balance));
-    const points=rows=>rows.map(r=>[2+996*r.year/hYears,158-156*r.balance/max].join(',')).join(' ');
+    const points=rows=>rows.map(r=>[2+996*r.year/hYears,158-156*(r.balance/max)].join(',')).join(' ');
     return h('figure',{className:'series'},h('figcaption',null,h('strong',null,'Balance by year'),h('span',null,'₹ at year end')),
-      h('div',{className:'series-grid'},h('div',{className:'series-axis'},h('span',null,cash(max)),h('span',null,'₹0')),
+      h('div',{className:'series-grid'},h('div',{className:'series-axis'},h('span',{title:cash(max)},chartCash(max)),h('span',null,'₹0')),
         h('svg',{viewBox:'0 0 1000 160',preserveAspectRatio:'none',role:'img','aria-label':'Scenario A and B balances, in rupees, over the two terms'},
+          [2,80,158].map(y=>h('line',{key:y,x1:0,x2:1000,y1:y,y2:y,className:'grid-line'})),
           h('polyline',{points:points(a.rows),className:'series-line'}),
           h('polyline',{points:points(b.rows),fill:'none',stroke:'#b9a6ff',strokeWidth:2.5,strokeDasharray:'7 4',vectorEffect:'non-scaling-stroke'}))),
       h('div',{className:'series-dates'},h('span',null,'Start'),h('span',null,'Year '+hYears)),
-      h('small',null,'A · Solid orange / B · Dashed violet. Each line ends at its own maturity.'));
+      h('div',{className:'strategy-legend'},
+        h('span',null,'Scenario A · '+(a.loan?'Loan balance':'Investment value')),
+        h('span',null,'Scenario B · '+(b.loan?'Loan balance':'Investment value'))));
   }
 
   function Calculator() {
     const [left,setLeft]=scope.React.useState({...presets['Equity fund'],preset:'Equity fund'});
     const [right,setRight]=scope.React.useState({...presets['Home loan'],preset:'Home loan'});
     const a=project(left),b=project(right);
-    return h(scope.React.Fragment,null,
-      h('p',{className:'muted'},'Edit either assumption. Preset rates are illustrative. Investments compound monthly with month-end deposits. Fixed-rate loans amortize through equal monthly payments. Taxes, fees and rate changes are excluded.'),
+    return h('div',{className:'strategy-calculator'},
+      h('details',{className:'muted'},h('summary',null,'How the calculation works'),h('p',null,'Preset rates are illustrative. Investments compound monthly with month-end contributions. Fixed-rate loans use equal monthly payments. Figures exclude taxes, fees and rate changes.')),
       h('div',{className:'grid'},h(Scenario,{id:'A',data:left,set:setLeft,result:a}),h(Scenario,{id:'B',data:right,set:setRight,result:b})),
-      a && b && panel('Compare the two paths',
+      a && b && panel('Compare balances','strategy-comparison',
         h(GrowthChart,{a,b}),
-        h('p',null,a.loan===b.loan?
-          (a.loan?'Difference in total interest paid (A minus B) · ':'Difference in investment gains (A minus B) · ')+cash(a.interest-b.interest)+'. Each amount uses the entered principal, cash flows and term.' :
-          'The investment line shows assets accumulated. The loan line shows outstanding debt. Compare the contribution or EMI against your monthly cash budget.'),
+        a.loan===b.loan && Number.isFinite(a.interest-b.interest) && h('dl',{className:'strategy-results'},
+          metric(a.loan?'Total interest difference (A − B)':'Investment gain difference (A − B)',cash(a.interest-b.interest))),
+        h('p',{className:'muted'},'Each line ends at the term entered for that scenario.'),
         h('details',null,h('summary',null,'Year-by-year balances'),h('div',{className:'tablewrap'},
           h('table',null,h('thead',null,h('tr',null,...['Year','A balance','B balance'].map(t=>h('th',{key:t},t)))),
             h('tbody',null,Array.from({length:Math.max(a.rows.length,b.rows.length)},(_,i)=>h('tr',{key:i},

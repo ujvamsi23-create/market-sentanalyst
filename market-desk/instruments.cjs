@@ -63,6 +63,17 @@ function createDirectory(){
     if(!['stock','fund'].includes(params.kind))throw Object.assign(Error('Choose equities or funds.'),{status:400});
     return search(data[params.kind],params);
   }
-  return {find,refresh,lookup:(kind,code)=>data[kind]?.byCode.get(code)};
+  function resolveCompany(question){
+    const terms=' '+normalize(question)+' ';
+    let best=null,length=0;
+    for(const row of data.stock.items){
+      const name=row.title.replace(/ (?:limited|ltd)$/,'');
+      if(name.length<5||name.length<length||!terms.includes(' '+name+' '))continue;
+      best=name.length===length?null:row;
+      length=name.length;
+    }
+    return best;
+  }
+  return {find,refresh,resolveCompany,lookup:(kind,code)=>data[kind]?.byCode.get(code)};
 }
 module.exports={createDirectory,catalog,search};
