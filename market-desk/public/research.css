@@ -34,7 +34,7 @@
   }
   .indices .index-tile > strong {
     display: block;
-    font-size: 22px;
+    font-size: 21px;
   }
   .indices .index-tools {
     display: flex;
@@ -54,9 +54,9 @@
 .rail-brief {
   margin: 4px 2px 8px;
   padding: 12px 13px;
-  border: 1px solid rgba(56, 189, 248, 0.25);
+  border: 1px solid #bae6fd;
   border-radius: 11px;
-  background: radial-gradient(ellipse at top right, rgba(56, 189, 248, 0.14), transparent 70%), rgba(17, 24, 39, 0.85);
+  background: linear-gradient(180deg, #f0f9ff, #ffffff);
 }
 
 .rail-brief > small,
@@ -70,7 +70,7 @@
 .rail-brief > small {
   color: var(--accent);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
@@ -85,7 +85,7 @@
 }
 
 .brief-time {
-  font: 700 20px/1.25 var(--sans);
+  font: 700 18px/1.25 var(--sans);
   margin-top: 2px;
 }
 
@@ -132,9 +132,10 @@
 .index-tile {
   min-width: 0;
   border: 1px solid var(--line);
-  background: linear-gradient(160deg, rgba(22, 31, 48, 0.9), rgba(14, 20, 32, 0.96));
+  background: #ffffff;
   border-radius: 12px;
   padding: 16px 20px;
+  box-shadow: var(--shadow);
 }
 
 .index-title,
@@ -148,20 +149,22 @@
 }
 
 .index-title h3 {
-  font: 600 18px var(--sans);
+  font: 600 17px var(--sans);
   margin: 0;
+  color: var(--text);
 }
 
 .index-tile > strong {
-  font: 700 28px/1.2 var(--sans);
+  font: 700 26px/1.2 var(--sans);
   font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 
 .index-tile svg {
   display: block;
   width: 100%;
   height: 70px;
-  background: repeating-linear-gradient(0deg, transparent 0 22px, rgba(148, 163, 184, 0.12) 23px);
+  background: repeating-linear-gradient(0deg, transparent 0 22px, #f1f5f9 23px);
 }
 
 .index-tile polyline {
@@ -172,7 +175,7 @@
 }
 
 .index-tile polygon {
-  fill: rgba(56, 189, 248, 0.12);
+  fill: rgba(2, 132, 199, 0.1);
 }
 
 .index-tile:nth-child(2) polyline {
@@ -180,7 +183,7 @@
 }
 
 .index-tile:nth-child(2) polygon {
-  fill: rgba(52, 211, 153, 0.12);
+  fill: rgba(5, 150, 105, 0.1);
 }
 
 .index-tools,
@@ -200,9 +203,9 @@
 }
 
 .index-tools button[aria-pressed="true"] {
-  color: #f0f9ff;
+  color: #0369a1;
   border-color: var(--accent);
-  background: rgba(56, 189, 248, 0.16);
+  background: var(--accent-soft);
 }
 
 .news-item {
@@ -240,16 +243,17 @@
 
 .profile-metrics > div {
   padding: 12px 14px;
-  background: rgba(25, 34, 51, 0.72);
+  background: var(--ground);
   border: 1px solid var(--line);
   border-radius: 9px;
 }
 
 .profile-metrics strong {
   display: block;
-  font: 700 19px var(--sans);
+  font: 700 18px var(--sans);
   font-variant-numeric: tabular-nums;
   margin-top: 3px;
+  color: var(--text);
 }
 
 .ask-panel {
@@ -257,7 +261,7 @@
 }
 
 .ai-answer {
-  background: rgba(22, 31, 48, 0.82);
+  background: #f8fafc;
   border-left: 3px solid var(--accent);
   border-radius: 0 10px 10px 0;
   padding: 14px 16px;
@@ -287,16 +291,16 @@
   max-width: min(560px, 95vw);
   max-height: 90dvh;
   overflow: auto;
-  background: var(--panel);
+  background: #ffffff;
   color: var(--text);
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   padding: 24px;
-  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.75);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18);
 }
 
 .key-dialog h2 {
-  font: 700 22px/1.2 var(--sans);
+  font: 700 21px/1.2 var(--sans);
   margin: 2px 0 10px;
 }
 
@@ -312,8 +316,8 @@
 }
 
 .key-dialog::backdrop {
-  background: rgba(4, 7, 15, 0.74);
-  backdrop-filter: blur(5px);
+  background: rgba(15, 23, 42, 0.35);
+  backdrop-filter: blur(4px);
 }
 
 .key-dialog .check {
@@ -358,7 +362,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px 12px;
-  background: rgba(11, 15, 23, 0.65);
+  background: var(--ground);
 }
 
 .learning-panel summary {
@@ -388,7 +392,7 @@
     padding: 18px;
   }
   .key-dialog h2 {
-    font-size: 20px;
+    font-size: 19px;
   }
 }
 
@@ -450,8 +454,8 @@
 
 .equity-identity h2 {
   margin: 0;
-  color: #f8fafc;
-  font: 700 clamp(22px, 2.6vw, 30px)/1.15 var(--sans);
+  color: var(--text);
+  font: 700 clamp(22px, 2.5vw, 28px)/1.15 var(--sans);
   overflow-wrap: anywhere;
 }
 
@@ -485,8 +489,8 @@
 }
 
 .equity-price strong {
-  color: #f8fafc;
-  font: 700 clamp(24px, 3vw, 34px)/1.1 var(--sans);
+  color: var(--text);
+  font: 700 clamp(24px, 3vw, 32px)/1.1 var(--sans);
   white-space: nowrap;
 }
 
@@ -584,7 +588,7 @@
     display: none;
   }
   .brief-time {
-    font-size: 18px;
+    font-size: 17px;
   }
   .key-link {
     margin: 0;
@@ -603,34 +607,28 @@
   }
 }
 
-/* Command Center, Tax Engine, Advisor Cards */
-@keyframes jarvisPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55); opacity: 1; }
-  50% { box-shadow: 0 0 0 6px rgba(56, 189, 248, 0); opacity: 0.78; }
-}
-
+/* Editorial Morning Brief, Tax Engine & Calm Advisor Cards */
 .jarvis-orb {
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   margin-right: 8px;
-  background: linear-gradient(135deg, var(--accent), var(--good));
-  animation: jarvisPulse 2.6s ease-in-out infinite;
+  background: var(--good);
   vertical-align: middle;
 }
 
 .jarvis-track {
-  border-color: rgba(56, 189, 248, 0.25);
-  background: rgba(17, 24, 39, 0.9);
+  border-color: var(--line);
+  background: #f8fafc;
 }
 
 .agent-pill {
   padding: 3px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(52, 211, 153, 0.32);
-  background: rgba(52, 211, 153, 0.1);
-  color: var(--good);
+  border: 1px solid #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -640,9 +638,8 @@
 .card.jarvis-vcs-card {
   position: relative;
   border: 1px solid var(--line);
-  border-top: 2px solid var(--accent);
-  background: radial-gradient(ellipse at top right, rgba(56, 189, 248, 0.08), transparent 55%),
-              linear-gradient(180deg, rgba(20, 28, 44, 0.95), rgba(14, 20, 32, 0.98));
+  border-top: 3px solid var(--accent);
+  background: #ffffff;
   box-shadow: var(--shadow);
 }
 
@@ -687,19 +684,20 @@
   padding: 11px 14px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: rgba(15, 22, 34, 0.85);
+  background: var(--ground);
 }
 
 .nse-chip small {
   display: block;
   color: var(--mute);
-  font: 500 11.5px var(--sans);
-  margin-bottom: 4px;
+  font: 500 12px var(--sans);
+  margin-bottom: 3px;
 }
 
 .nse-chip strong {
-  font: 600 14.5px/1.35 var(--mono);
-  color: #f8fafc;
+  font: 600 14.5px/1.35 var(--sans);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .nse-sectors-row {
@@ -717,18 +715,19 @@
   border: 1px solid var(--line);
   background: var(--layer);
   font-weight: 500;
+  color: var(--text-soft);
 }
 
 .sector-tag[data-dir="up"] {
-  color: var(--good);
-  border-color: rgba(52, 211, 153, 0.35);
-  background: rgba(52, 211, 153, 0.08);
+  color: #065f46;
+  border-color: #a7f3d0;
+  background: #ecfdf5;
 }
 
 .sector-tag[data-dir="down"] {
-  color: var(--bad);
-  border-color: rgba(251, 113, 133, 0.35);
-  background: rgba(251, 113, 133, 0.08);
+  color: #991b1b;
+  border-color: #fecaca;
+  background: #fef2f2;
 }
 
 .jarvis-action-grid {
@@ -742,7 +741,7 @@
   padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: rgba(15, 22, 34, 0.78);
+  background: var(--ground);
 }
 
 .jarvis-action-card strong {
@@ -764,8 +763,8 @@
   margin-top: 14px;
   padding: 14px 16px;
   border-radius: 10px;
-  border: 1px solid rgba(167, 139, 250, 0.25);
-  background: rgba(19, 27, 43, 0.85);
+  border: 1px solid #ddd6fe;
+  background: #f5f3ff;
 }
 
 .jarvis-synthesis p,
@@ -808,15 +807,15 @@
 }
 
 .jarvis-badge[data-tone="good"] {
-  color: var(--good);
-  border-color: rgba(52, 211, 153, 0.35);
-  background: rgba(52, 211, 153, 0.1);
+  color: #065f46;
+  border-color: #a7f3d0;
+  background: #ecfdf5;
 }
 
 .jarvis-badge[data-tone="bad"] {
-  color: var(--bad);
-  border-color: rgba(251, 113, 133, 0.4);
-  background: rgba(251, 113, 133, 0.12);
+  color: #991b1b;
+  border-color: #fecaca;
+  background: #fef2f2;
 }
 
 .advisor-grid,
@@ -832,7 +831,7 @@
   padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: rgba(15, 22, 34, 0.78);
+  background: var(--ground);
 }
 
 .advisor-card-top {
@@ -845,9 +844,9 @@
 .jarvis-roi {
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(52, 211, 153, 0.12);
-  border: 1px solid rgba(52, 211, 153, 0.35);
-  color: var(--good);
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
   font: 600 12px var(--mono);
 }
 
@@ -926,15 +925,15 @@
   border-radius: 9px;
   font-size: 13.5px;
   line-height: 1.5;
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  background: rgba(245, 158, 11, 0.08);
-  color: #fef3c7;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #78350f;
 }
 
 .tax-notes .note-banner.note-alert {
-  border-color: rgba(251, 113, 133, 0.45);
-  background: rgba(251, 113, 133, 0.1);
-  color: #ffe4e6;
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
 }
 
 @media (max-width: 720px) {
@@ -978,7 +977,7 @@
   min-height: 34px;
   margin-top: 0;
   border-radius: 7px;
-  background: var(--ground);
+  background: #ffffff;
   color: var(--text);
   border: 1px solid var(--line-strong);
   font-size: 13px;
