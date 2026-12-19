@@ -1,7 +1,7 @@
 'use strict';
 const MarketChat=(()=>{
   const h=React.createElement,{useEffect,useRef,useState}=React;
-  const examples=['Best entry point for TCS right now?', '2% monthly options setup for NIFTY', 'Compare NVDA entry & India-US LTCG tax', 'CAGR from 100 to 150 in 3 years'];
+  const examples=['Score WSTCSTPAPR & explain partial cells', 'Score TCS from Growth & Trend presets', 'Best entry point for TCS right now?', '2% monthly options setup for NIFTY', 'Compare NVDA entry & India-US LTCG tax'];
   const providerNames={local:'Local AI',gemini:'Gemini backup',desk:'Desk sources'};
   const defaultGeminiModels=['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-3-flash-preview','gemini-2.5-flash'];
   const stamp=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});

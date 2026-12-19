@@ -276,7 +276,7 @@ const Research=(()=>{
     return h('div',{className:'ask-panel'},button(busy?'Reviewing the chart…':'Summarize chart with Local AI',review,'pill',{disabled:busy}),
       notice(error),h(Answer,{report:ctx.answers[id]}));
   }
-  function Ask({topic,symbol}){
+  function Ask({topic,symbol,label}){
     const ctx=useContext(Session),[busy,B]=useState(false),[error,E]=useState('');
     const id=topic+'/'+symbol;
     async function ask(){
@@ -284,7 +284,7 @@ const Research=(()=>{
       B(true);E('');const v=ctx.requestVersion.current;
       try{const result=await ctx.request('explain',{topic,symbol});if(v===ctx.requestVersion.current)ctx.setAnswers(old=>({...old,[id]:result}));}catch(e){E(e.message);}finally{B(false);}
     }
-    return h('div',{className:'ask-panel'},button(busy?'Researching sources…':'Research '+symbol+' with Local AI',ask,'ghost',{disabled:busy}),notice(error),h(Answer,{report:ctx.answers[id]}));
+    return h('div',{className:'ask-panel'},button(busy?'Researching sources…':(label||'Research '+symbol+' with Local AI'),ask,'ghost',{disabled:busy}),notice(error),h(Answer,{report:ctx.answers[id]}));
   }
   function Indices(){
     const [selected,choose]=useState('NIFTY');
@@ -430,12 +430,28 @@ const Research=(()=>{
         h('p',null,'Annualised volatility '+num(d.risk.volatilityPct)+'% · Maximum drawdown '+num(d.risk.maxDrawdownPct)+'%'),
         h('small',null,d.risk.observations+' NAV observations · '+(d.risk.from||'—')+' to '+(d.risk.to||'—')),
         d.holdings.length>0&&h('details',null,h('summary',null,'Portfolio holdings · '+d.portfolioDate),table(['Holding','Weight'],d.holdings.map(r=>[r.name,num(r.weightPct)+'%'])))):
-        h(React.Fragment,null,h('div',{className:'profile-metrics'},d.metrics.map((m,i)=>h('div',{key:i},h('small',null,m.label),h('strong',null,m.value==null?'—':typeof m.value==='number'?num(m.value):m.value,' ',m.unit)))),
+        h(React.Fragment,null,
+          d.presetScores&&h('div',{className:'preset-scorecard'},
+            h('div',{className:'preset-scorecard-head'},
+              h('div',null,
+                h('small',{className:'kicker'},'SIGNAL LAB PRESET SCORES · '+(d.presetScores.growth.complete?'COMPLETE':'PARTIAL ASSESSMENT')),
+                h('strong',null,d.presetScores.growth.complete
+                  ? d.presetScores.growth.score+'/100 · '+d.presetScores.growth.label
+                  : d.presetScores.growth.availableCells+'/25 cells · Scorable '+d.presetScores.growth.scorableTotal+'/'+d.presetScores.growth.scorableMax+' ('+d.presetScores.growth.scorablePct+'%)')),
+              h('span',{className:'jarvis-badge','data-tone':d.presetScores.screen.status==='Candidate'?'good':'neutral'},'Screen: '+d.presetScores.screen.status)),
+            h('div',{className:'preset-breakdown'},
+              Object.entries(d.presetScores.growth.breakdown||{}).map(([k,b])=>
+                h('span',{key:k,className:'preset-pill'},k+': ',h('strong',null,b.display))),
+              h('span',{className:'preset-pill'},'Trend Mod: ',h('strong',null,d.presetScores.trendModerate.verdict)),
+              h('span',{className:'preset-pill'},'Trend Strict: ',h('strong',null,d.presetScores.trendStrict.verdict))),
+            d.presetScores.growth.issues?.length>0&&h('p',{className:'muted'},'What happened: '+d.presetScores.growth.issues.slice(0,4).join(' · '))),
+          h('div',{className:'profile-metrics'},d.metrics.map((m,i)=>h('div',{key:i},h('small',null,m.label),h('strong',null,m.value==null?'—':typeof m.value==='number'?num(m.value):m.value,' ',m.unit)))),
           d.financials.length>0&&h('details',null,h('summary',null,'Annual statements · ₹ crore'),table(['Period ending','Sales','Profit','OPM %','ROCE %','Tax','Dividend'],d.financials.map(r=>[r.period||'Mar '+r.year,...['sales','pat','opm','roce','tax','dividend'].map(k=>num(r[k]))])))),
       h('h3',null,'What the data suggests'),h('ul',null,(d.inferences||d.insights||[]).map((t,i)=>h('li',{key:i},t))),
       h('p',{className:'muted'},(d.gaps||[]).join(' · ')||d.coverageNote),
       h('div',{className:'source-links'},(d.sources||[]).map((x,i)=>h('span',{key:i},external(x.name||x.label,x.url))))):h(Pending,{value:v,label:'research profile'}),
       !fund&&h('div',{className:'tools'},external('Chart on TradingView',linkTV(symbol)),external('View on Google Finance',linkGF(symbol)),tradingViewSignIn(),external('Screener financials','https://www.screener.in/company/'+encodeURIComponent(symbol)+'/consolidated/')),
+      !fund&&!swing&&h(Ask,{topic:'scorer',symbol,label:'Explain preset score & what happened (Local AI)'}),
       h(Ask,{topic:fund?'fund':swing?'swing':'stock',symbol}));
   }
   function FundComparison({inspect}){

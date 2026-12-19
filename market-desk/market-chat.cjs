@@ -51,7 +51,7 @@ const aliases=[
 ];
 const geminiPriority=['gemini-4-hydrogen','gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3.5-flash-lite','gemini-3-flash-preview','gemini-2.5-flash'];
 const geminiModels=[...geminiPriority,'gemini-3.1-pro-preview','gemini-2.5-pro'];
-const skip=new Set('A I IN OF IS THIS AT FOR AND TO OR HOW CAN NOW BANK FUND IT NSE BSE INDIA PRICE NAME TODAY FROM ON AS ALL ANY NEWS THE WHICH HAS WHAT WHY LOW HIGH DAY BUY SELL HOLD SHARE STOCK MARKET LATEST RSI PE EPS NAV ETF MF SIP OIL GAS GOLD SILVER ABOUT RATE NIFTY INDEX'.split(' '));
+const skip=new Set('A I IN OF IS THIS AT FOR AND TO OR HOW CAN NOW BANK FUND IT NSE BSE INDIA PRICE NAME TODAY FROM ON AS ALL ANY NEWS THE WHICH HAS WHAT WHY LOW HIGH DAY BUY SELL HOLD SHARE STOCK MARKET LATEST RSI PE EPS NAV ETF MF SIP OIL GAS GOLD SILVER ABOUT RATE NIFTY INDEX SCORE SCORES SCORING SCORED PRESET PRESETS GROWTH TREND VECTOR ORBIT PARTIAL ASSESSMENT COMPANY COMPANIES EQUITY EQUITIES FUNDS MARKETS INDICES RATIO RATIOS CHART DATA CELLS YEARS SALES PROFIT MARGIN ROCE TAX WHEN WHERE EXPLAIN SHOW CHECK HAPPENED UNAVAILABLE SCORABLE SUBTOTAL CANDIDATE WATCHLIST SCREENED NEEDS MODERATE STRICT ANNUAL REPORT TRADING'.split(' '));
 const fundNoise=new Set('WHAT IS THE LATEST CURRENT RECENT NAV FOR OF MUTUAL FUND FUNDS SCHEME SCHEMES AMFI HOW HAS PERFORMED PERFORMANCE SHOW ME CHECK COMPARE EXPENSE RATIO AUM HOLDINGS RETURNS PLAN BENCHMARK TRACKING ERROR DIFFERENCE WHICH FIND LOOK UP TELL ABOUT'.split(' '));
 function resolveFund(text,directory){
   if(typeof directory.find!=='function')return null;
@@ -103,6 +103,11 @@ function symbolsFor(text,directory,intent,extraAliases={}){
     const row=directory.resolveCompany(clean);
     if(row&&!out.has(row.code))out.set(row.code,{kind:'stock',code:row.code,name:row.name});
   }
+  if(!out.size&&/\b(score|scores|scoring|scored|preset|presets|growth\s*vector|trend\s*orbit|partial|scorable|assessment|cells?)\b/i.test(clean)){
+    const explicit=clean.match(/\b(?:score|assess|rate|evaluate|explain|check|for|about|on|of)\s+([A-Z][A-Z0-9&_-]{2,20})\b/);
+    const cand=explicit?.[1]?.replace(/\.NS$/,'');
+    if(cand&&!skip.has(cand))out.set(cand,{kind:'stock',code:cand,name:cand});
+  }
   if(!out.size&&(intent==='fund'||/\b(fund|nav|scheme|amfi|etf|flexi\s*cap|midcap|smallcap|large\s*cap|elss|index\s+fund|liquid)\b/i.test(clean))){
     const row=resolveFund(clean,directory);
     if(row)out.set(row.code,{kind:'fund',code:row.code,name:row.name});
@@ -147,6 +152,7 @@ function createChat({localAI,directory,stockQuote,instrumentEvidence,headlines,m
     const usMention=/\b(s&p|sp500|nasdaq|dow|us market|us stocks?|us equities|us etfs?|american stocks?|wall street|irs|lrs|tcs on lrs|w-?8ben|pfic|niit|estate tax|us citizen|from india to us|india to us)\b/i.test(question);
     const taxMention=/\b(tax|ltcg|stcg|lrs|w-?8ben|dtaa|niit|pfic|irs|estate tax|foreign tax credit|ftc|tcs.*remit)\b/i.test(question);
     const setupQuery=/\b(entry|exit|stop|target|setup|buy|sell|trade|level|levels|support|resistance|strategy|options?|condor|spread|call|put|acc|rn|right now)\b/i.test(question);
+    const scoringQuery=/\b(score|scores|scoring|scored|preset|presets|growth\s*vector|trend\s*orbit|partial|scorable|cells?|assessment|screen(?:ed)?|candidate|watchlist|needs\s*data|why\s+unavailable|what\s+happened)\b/i.test(question);
     let symbols=symbolsFor(question,directory,intent,extraAliases);
     if(usMarket&&Array.isArray(usMarket.US_UNIVERSE)){
       const tokens=(question.toUpperCase().match(/\b[A-Z]{1,5}(?:-[A-Z])?\b/g)||[]);
@@ -193,14 +199,24 @@ function createChat({localAI,directory,stockQuote,instrumentEvidence,headlines,m
         }else gaps.push('No verified quote for '+code);
       }
       if(kind==='us')return;
-      if(kind==='fund'||intent==='fundamental'||/fundamental|profit|earnings|margins?|revenue|roce|valuation/i.test(question)){
+      if(kind==='fund'||intent==='fundamental'||scoringQuery||/fundamental|profit|earnings|margins?|revenue|roce|tax|dividend|valuation/i.test(question)){
         const p=await safe(()=>instrumentEvidence(kind,code));
         const source=p?.sources?.find(s=>s?.url?.startsWith('https:'));
         if(!p||!source){gaps.push('No sourced profile for '+code);return;}
         const info=kind==='fund'?{nav:p.nav,plan:p.plan,returns:p.returns}:p.metrics;
         const disclosure=kind==='fund'&&p.sources.find(s=>/groww|factsheet/i.test(s.name)&&s.url?.startsWith('https:'));
         if(disclosure)add(code+' '+JSON.stringify({benchmark:p.benchmark,aumCr:p.aumCr,aumDate:p.aumDate,expensePct:p.totalExpenseRatioPct,expenseDate:p.totalExpenseDate}),disclosure);
-        if(!info||Array.isArray(info)&&!info.length){gaps.push('Incomplete profile for '+code);return;}
+        if(p.presetScores?.summaryText){
+          add(p.presetScores.summaryText,source);
+          const g=p.presetScores.growth;
+          const bd=Object.entries(g.breakdown||{}).map(([k,v])=>k+' '+v.display).join(', ');
+          const tm=p.presetScores.trendModerate, ts=p.presetScores.trendStrict, sc=p.presetScores.screen;
+          const detailLine=`${code} Preset Details: Growth Vector ${g.complete?g.score+'/100 ('+g.label+')':g.availableCells+'/25 cells · scorable subtotal '+g.scorableTotal+'/'+g.scorableMax+' ('+g.scorablePct+'%)'}. Breakdown: ${bd}. `
+            +(g.issues?.length?`What happened: ${g.issues.join('; ')}. `:'')
+            +`Trend Orbit 10Y: Moderate ${tm?.verdict} (${tm?.passedCount}/4), Strict ${ts?.verdict} (${ts?.passedCount}/4). Universe Screen: ${sc?.status} (${sc?.reasonText}).`;
+          add(detailLine.slice(0,950),source);
+        }
+        if(!info||Array.isArray(info)&&!info.length){if(!p.presetScores)gaps.push('Incomplete profile for '+code);return;}
         add(code+' '+p.name+' as of '+p.asOf+' '+JSON.stringify(info).slice(0,730),source);
       }
     };
@@ -290,6 +306,7 @@ function createChat({localAI,directory,stockQuote,instrumentEvidence,headlines,m
       'Answer the last question directly and decisively in 2–3 structured sections (80–240 words total). Use English unless asked otherwise. If data is provisional, call it a provisional reading, never a final close.',
       'When the user asks for an entry point, stop-loss, targets, setup, trend, or options strategy: give the EXACT supplied Pullback Entry Zone, Breakout Trigger, Invalidation Stop-Loss, Upside Target Zone, Support/Resistance levels, RSI/MACD/SMA alignment, and OI/2%-mo Options candidate from Public observations as technical scenario levels. Never reply that stop-loss/entry/target data is missing when Public observations already include S/R, SMA, or Actionable Scenario Levels! Never use "Catalyst / Impact / Watch" headings for regular stock/index setup chats.',
       'If a ticker is ambiguous or paired with an unrelated index (for example ACC Ltd vs Bank Nifty or Covered-Call ACC mode), explicitly clarify that and provide exact scenario levels for BOTH the index and the stock.',
+      'When the user asks to score a company, evaluate presets, or explain what happened (such as Partial Assessment X/25 cells or N/A baselines), report the Growth Vector score or scorable-years subtotal, exact per-measure breakdown (Sales, Profit, Margin, ROCE, Tax), exact N/A prior-year <=0 baseline or missing observation causes, Trend Orbit Moderate/Strict verdicts, and Universe Screen status from Public observations. If asked to compute scores from supplied financial rows, apply bands <5%->0, 5-9.99%->1, 10-14.99%->2, 15-19.99%->3, >=20%->4.',
       'For market concepts explain the mechanism and one practical limitation. For arithmetic show inputs, formula, result and units. For news and market moves give observation dates and cite sources. Distinguish NSE filings from media reports.',
       'Use only supplied current numbers for changing facts; never invent prices or dates. Conversation is for context only.',
       'Return JSON sections with heading (such as "Entry Zones & Technical Setup", "Stop-Loss, Resistance & Targets", "Options Setup (2%/Mo)") and text + sources (integer array). Always include the matching integer source number(s) from entries in each section\'s sources array when citing observations. Never place URLs or [1] markers in the text.',
@@ -360,11 +377,28 @@ function createChat({localAI,directory,stockQuote,instrumentEvidence,headlines,m
         notice=e.status===429?'Gemini quota reached.': [400,401,403].includes(e.status)?'Gemini rejected the request. Check the key and model access.':'Gemini could not provide a verified answer.';
       }
     }
-    const headingFor=txt=>txt.includes('2%/Mo Strategy Candidate:')?'2%/Mo Options Strategy':
+    const headingFor=txt=>txt.includes('Preset Scores')?'Signal Lab Preset Scores':
+      txt.includes('Preset Details:')?'Score Breakdown & What Happened':
+      txt.includes('2%/Mo Strategy Candidate:')?'2%/Mo Options Strategy':
       txt.includes('Pullback entry zone')?'Entry Zones, S/R & Risk Levels':
       txt.startsWith('India VIX')?'Volatility Regime':
       'Published Market Evidence';
-    const blocks=entries.slice(0,5).map(e=>({text:headingFor(e.text)+' | '+e.text,citations:[sources[e.source-1]]}));
+    const formatFallbackText=txt=>{
+      const m=txt.match(/^(.*?)\s+(\[\{"label":[\s\S]+)$/);
+      if(!m)return txt;
+      try{
+        const arr=JSON.parse(m[2]);
+        const summary=arr.filter(x=>x&&x.value!=null).slice(0,10).map(x=>`${x.label}: ${x.value}${x.unit?' '+x.unit:''}`).join(' · ');
+        return summary?`${m[1]} — ${summary}.`:txt;
+      }catch{
+        const pairs=[...m[2].matchAll(/\{"label":"([^"]+)","value":([^,]+),"unit":"([^"]*)"\}/g)]
+          .filter(([, ,v])=>v!=='null')
+          .map(([,l,v,u])=>`${l}: ${v}${u?' '+u:''}`);
+        if(pairs.length)return `${m[1]} — ${pairs.join(' · ')}.`;
+        return `${m[1]} — ${m[2].replace(/[\[\]{}"]/g,' ').replace(/\s+/g,' ').trim()}`;
+      }
+    };
+    const blocks=entries.slice(0,5).map(e=>({text:headingFor(e.text)+' | '+formatFallbackText(e.text),citations:[sources[e.source-1]]}));
     return finish(desk(blocks.length?blocks:[{text:'Try again | No matching observations are available. Try an NSE ticker, an AMFI code or a calculation with all inputs.',citations:[]}],[notice,...gaps].join(' ')),intent,symbols);
   };
 }

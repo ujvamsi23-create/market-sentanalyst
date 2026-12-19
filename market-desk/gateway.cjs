@@ -223,7 +223,7 @@ function gateway(services,mode,learningCipher){
       baseExpenseRatioPct:d.baseExpenseRatioPct,baseExpenseDate:d.baseExpenseDate,sources:d.sources,gaps:d.gaps};
   }
   const d=await require('./equity-research.cjs').equity(symbol,services);
-  return {symbol:d.symbol,name:d.name,asOf:d.asOf,metrics:d.metrics,financials:d.financials.slice(-5),sources:d.sources};
+  return {symbol:d.symbol,name:d.name,asOf:d.asOf,metrics:d.metrics,financials:(d.financials||[]).slice(-10),presetScores:d.presetScores||null,sources:d.sources,coverageNote:d.coverageNote};
  }
  app.post('/api/ai/search',api(async(req,res)=>res.json(await research.resolveSearch(await requireModel(req),req.body.kind,req.body.query,directory.find))));
  app.post('/api/ai/explain',api(async(req,res)=>res.json(await research.explain(await requireModel(req),req.body.topic,req.body.symbol,instrumentEvidence))));
@@ -318,6 +318,12 @@ function gateway(services,mode,learningCipher){
   const symbol=String(req.query.symbol||'').toUpperCase();
   if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(symbol))return res.status(400).json({error:'Invalid NSE ticker.'});
   res.json(await require('./equity-research.cjs').equity(symbol,services));
+ }));
+ app.get('/api/research/score',api(async(req,res)=>{
+  const symbol=String(req.query.symbol||'').toUpperCase();
+  if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(symbol))return res.status(400).json({error:'Invalid NSE ticker.'});
+  const d=await require('./equity-research.cjs').equity(symbol,services);
+  res.json({symbol:d.symbol,name:d.name,sector:d.sector,asOf:d.asOf,presetScores:d.presetScores,financials:d.financials,sources:d.sources,coverageNote:d.coverageNote});
  }));
  app.get('/api/research/shortlist',api(async(req,res)=>res.json(await require('./equity-research.cjs').shortlist(services))));
  app.get('/api/research/nse-insights',api(async(req,res)=>res.json(await nseInsights.insights({refresh:req.query.refresh==='1'}))));

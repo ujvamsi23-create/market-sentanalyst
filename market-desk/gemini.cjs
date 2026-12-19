@@ -204,14 +204,17 @@ function createResearchSessions({verify,generate=grounded,choose=selectModel,ope
   }
   async function explain(token,topic,symbol,evidence){
     const s=get(token);if(!s)throw fault(400,'Local AI is unavailable. Check the model status.');
-    if(!['stock','fund','options','swing'].includes(topic)||!/^[-A-Z0-9.&_]{1,32}$/.test(symbol))throw fault(400,'Choose a valid instrument.');
+    if(!['stock','fund','options','swing','scorer'].includes(topic)||!/^[-A-Z0-9.&_]{1,32}$/.test(symbol))throw fault(400,'Choose a valid instrument.');
     if(s.asking||s.busy)throw fault(429,'An instrument analysis is already running.');
     s.asking=true;
     try{
-      const scope={stock:'financial quality, quarterly filings, valuation and catalysts',swing:'swing setup, volume confirmation, invalidation and event risk',fund:'scheme category, AMC factsheet, holdings concentration, expense ratio, exit load, benchmark, suitability and risks',options:'monthly share-covered calls and cash-secured puts, assignment, collateral, liquidity and event risk'}[topic];
-      const publicData=evidence?await evidence(topic,symbol).catch(()=>null):null;
+      const scope={stock:'financial quality, Growth Vector/Trend Orbit preset scores, quarterly filings, valuation and catalysts',swing:'swing setup, volume confirmation, invalidation and event risk',fund:'scheme category, AMC factsheet, holdings concentration, expense ratio, exit load, benchmark, suitability and risks',options:'monthly share-covered calls and cash-secured puts, assignment, collateral, liquidity and event risk',scorer:'Growth Vector (25-cell /100 across Sales YoY, PAT YoY, OPM%, ROCE%, Tax YoY with bands <5%->0..>=20%->4), exact cause of any Partial Assessment (N/A negative/zero baseline or missing years) & scorable-years subtotal, Trend Orbit (Moderate >=5%/R2>=0.25 and Strict >=10%/R2>=0.55), and Universe Screen verdict'}[topic];
+      const publicData=evidence?await evidence(topic==='scorer'?'stock':topic,symbol).catch(()=>null):null;
       if(get(token)!==s)throw fault(401,'Session ended.');
-      const result=await generate(s,'As of '+clock(now()).day+' IST, identify the Indian '+topic+' instrument '+symbol+' (AMFI code for funds, NSE symbol for equities). If identity cannot be confirmed, say so. Research '+scope+'. Give dated sourced facts and a conditional checklist. No personal investment directions. Cross-check these dated public observations from the local desk; identify discrepancies and missing fields: '+JSON.stringify(publicData).slice(0,8500),{sources:publicData?.sources});
+      const scorerNote=topic==='scorer'
+        ?' Structure sections as: (1) Preset Score & Breakdown (cite exact /100 or scorable-years subtotal & X/25 cells), (2) What Happened (explain any N/A prior-year <=0 baseline, missing year, or incomplete trend series), and (3) Trend Orbit & Research Screen Verdict.'
+        :' Cross-check these dated public observations from the local desk; identify discrepancies and missing fields:';
+      const result=await generate(s,'As of '+clock(now()).day+' IST, identify the Indian '+(topic==='scorer'?'equity':topic)+' instrument '+symbol+' (AMFI code for funds, NSE symbol for equities). If identity cannot be confirmed, say so. Research '+scope+'. Give dated sourced facts and a conditional checklist. No personal investment directions.'+scorerNote+' '+JSON.stringify(publicData).slice(0,9500),{sources:publicData?.sources});
       if(get(token)!==s)throw fault(401,'Session ended.');
       return result;
     }finally{s.asking=false;}

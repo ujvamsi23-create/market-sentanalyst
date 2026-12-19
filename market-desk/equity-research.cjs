@@ -5,6 +5,7 @@ const {promisify} = require('node:util');
 const path = require('node:path');
 const fs = require('node:fs');
 const {metrics: priceMetrics} = require('./public/analytics.js');
+const {scoreCompanyPresets} = require('./scorer-presets.cjs');
 const seed = require('./large-cap-observations.json');
 
 const run = promisify(execFile);
@@ -141,13 +142,37 @@ async function marketSession(store,now){
 function latestProfile(...rows){
   const now=Date.now();
   // The general scorer also supplies companies, but its narrower statement
-  // schema omits operating cash flow. Retain the richer same-period evidence.
+  // schema omits operating cash flow. Retain the richer same-period evidence,
+  // while backfilling missing historical annual prices/dividends from companion rows.
   const captured=r=>r.financialsCapturedAt||r.capturedAt||'';
   const recentCashFlow=r=>finite(r.financials.at(-1).operatingCashFlowCr) &&
     age(captured(r),now)>=0 && age(captured(r),now)<=90 && age(r.quoteDate,now)>=0 && age(r.quoteDate,now)<=30;
-  return rows.filter(row=>row?.financials?.length).sort((a,b)=>
+  const sorted=rows.filter(row=>row?.financials?.length).sort((a,b)=>
     b.financials.at(-1).year-a.financials.at(-1).year ||
-    Number(recentCashFlow(b))-Number(recentCashFlow(a)) || captured(b).localeCompare(captured(a)))[0];
+    Number(recentCashFlow(b))-Number(recentCashFlow(a)) || captured(b).localeCompare(captured(a)));
+  const top=sorted[0];
+  if(!top||sorted.length<2)return top;
+  const merged={...top,financials:top.financials.map(r=>({...r}))};
+  const byYear=new Map(merged.financials.map(r=>[r.year,r]));
+  for(const extra of sorted.slice(1)){
+    for(const key of ['marketCapCr','equityCr','borrowingsCr','pe','peerPe','price','quoteDate','roe','bookValue','dividendYield']){
+      if(merged[key]==null&&extra[key]!=null)merged[key]=extra[key];
+    }
+    const sameBasis=!merged.accountingBasis||!extra.accountingBasis||merged.accountingBasis===extra.accountingBasis;
+    for(const row of extra.financials){
+      const existing=byYear.get(row.year);
+      if(existing){
+        for(const field of sameBasis?['sales','pat','opm','roce','tax','dividend','price','operatingCashFlowCr']:['price']){
+          if(existing[field]==null&&finite(row[field]))existing[field]=row[field];
+        }
+      }else if(sameBasis){
+        const clone={...row};
+        byYear.set(row.year,clone);
+      }
+    }
+  }
+  merged.financials=[...byYear.values()].sort((a,b)=>a.year-b.year);
+  return merged;
 }
 
 function fundamental(row){
@@ -194,10 +219,10 @@ function swing(rows,target){
     passes:last>sma20 && sma20>sma50 && return20d>0 && rsi>=45 && rsi<=70};
 }
 
-async function readDataset(services,store,now){
-  if(!store.dataset || now-store.dataset.when>300000){
+async function readDataset(services,store,now,force=false){
+  if(!store.dataset || force || now-store.dataset.when>300000){
     if(!store.datasetTask)store.datasetTask=services.scorer.call('dataset').then(d=>{
-      store.dataset={when:Date.now(),companies:new Map(d.companies.map(c=>[c.symbol,c]))};
+      store.dataset={when:Date.now(),companies:new Map((d?.companies||[]).map(c=>[c.symbol,c]))};
     }).catch(()=>{}).finally(()=>{store.datasetTask=null;});
     await store.datasetTask;
   }
@@ -268,22 +293,47 @@ async function shortlist(services){
     stages,fundamentalsPassed,coverageNote};
 }
 
+async function scorerLookup(services,ticker){
+  try{
+    const status=await services?.scorer?.call('status');
+    if(!status?.csrfToken)return null;
+    const res=await services.scorer.call('score',{symbol:ticker,_token:status.csrfToken});
+    return res?.company||null;
+  }catch{return null;}
+}
+
 async function equity(symbol,services){
   const ticker=String(symbol||'').trim().toUpperCase();
   if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(ticker))throw Object.assign(Error('Enter a valid NSE ticker.'),{status:400});
   const now=Date.now(),store=state(services),snap=publicSnapshot(store,now);
-  const dataset=await readDataset(services,store,now);
-  let profile=latestProfile(store.extra.get(ticker),snap.companies[ticker],dataset.get(ticker));
+  let dataset=await readDataset(services,store,now);
+  let dsRow=dataset.get(ticker);
+  if(!dsRow?.financials?.length && store.dataset && now-(store.datasetRefreshAt||0)>5000){
+    store.datasetRefreshAt=now;
+    dataset=await readDataset(services,store,now,true);
+    dsRow=dataset.get(ticker);
+  }
+  let profile=latestProfile(store.extra.get(ticker),snap.companies[ticker],dsRow);
   const date=profile?.financialsCapturedAt || profile?.capturedAt;
   if((!profile||age(date,now)>1) && (store.pending.has(ticker) || (store.pending.size<4 && now-(store.attempts.get('company:'+ticker)||0)>3600000))){
     profile=latestProfile(await lookupProfile(store,ticker),profile);
   }
+  if((!profile||!profile.financials?.length) && now-(store.attempts.get('scorer:'+ticker)||0)>300000){
+    store.attempts.set('scorer:'+ticker,now);
+    const scoredRow=await scorerLookup(services,ticker);
+    if(scoredRow?.financials?.length){
+      if(store.extra.size>=250)store.extra.delete(store.extra.keys().next().value);
+      store.extra.set(ticker,scoredRow);
+      profile=latestProfile(scoredRow,profile);
+    }
+  }
   const cl=snap.classification,dayIST=ist(now).slice(0,10);
   const member=cl.members[ticker],largeCap=cl.validUntil>=dayIST && cl.asOf<=dayIST ? !!member:null;
-  const empty={symbol:ticker,name:member?.name||ticker,sector:null,asOf:null,source:null,largeCap,metrics:[],financials:[],inferences:[],
+  const empty={symbol:ticker,name:member?.name||ticker,sector:null,asOf:null,source:null,largeCap,metrics:[],financials:[],inferences:[],presetScores:null,
     sources:[{label:'AMFI classification · '+cl.asOf,url:cl.source}],coverageNote:'No verified annual company financials are available for this ticker.'};
   if(!profile)return empty;
   const {latest,salesGrowth,profitGrowth,debtEquity}=fundamental(profile);
+  const presetScores=scoreCompanyPresets(profile,{asOf:profile.financialsCapturedAt||profile.capturedAt,refDate:dayIST});
   const data=[['Market cap',profile.marketCapCr,'₹ crore'],['P/E',profile.pe,'×'],['Book value',profile.bookValue,'₹/share'],
     ['P/B',ratio(profile.price,profile.bookValue),'×'],['Dividend yield',profile.dividendYield,'%'],['ROE',profile.roe,'%'],
     ['Sales',latest.sales,'₹ crore'],['Net profit',latest.pat,'₹ crore'],['Operating margin',latest.opm,'%'],['ROCE',latest.roce,'%'],
@@ -294,9 +344,10 @@ async function equity(symbol,services){
   if(positive(latest.pat)&&finite(latest.operatingCashFlowCr))inferences.push('Operating cash flow covered '+rounded(100*latest.operatingCashFlowCr/latest.pat)+'% of reported annual profit.');
   if(financialSector.test(profile.sector||''))inferences.push('Financial-sector issuer. Assess asset quality, provisioning and regulatory capital separately; the industrial quality screen excludes this sector.');
   else inferences.push(quality(profile,now)?'Passes the fundamental gates. A current price trend must also qualify for the swing shortlist.':'The financial evidence does not clear every fundamental gate for the swing shortlist.');
+  if(presetScores?.summaryText)inferences.push(presetScores.summaryText);
   return {...empty,name:profile.name||ticker,sector:profile.sector,asOf:profile.financialsCapturedAt||profile.capturedAt,
     source:profile.source,metrics:data.map(([label,value,unit])=>({label,value:rounded(value),unit})),
-    financials:profile.financials,inferences,sources:[{label:'Company financials',url:profile.source},...empty.sources],
+    financials:profile.financials,inferences,presetScores,sources:[{label:'Company financials',url:profile.source},...empty.sources],
     coverageNote:(profile.accountingBasis==='standalone'?'Standalone':'Consolidated')+' financial statements through '+(latest.period||'Mar '+latest.year)+'. Valuation quote dated '+(profile.quoteDate||'unknown')+'. Blank fields indicate unavailable evidence.'};
 }
 

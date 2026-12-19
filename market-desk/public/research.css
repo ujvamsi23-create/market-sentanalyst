@@ -240,3 +240,10 @@
 .bench-selects label, .index-select-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mute); white-space: nowrap; }
 .bench-selects select, .index-select-label select { padding: 4px 28px 4px 10px; min-height: 32px; margin-top: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); font-size: 13px; }
 .open-source-card { margin-top: 0; }
+
+.preset-scorecard { margin: 12px 0 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--ground); display: grid; gap: 10px; }
+.preset-scorecard-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.preset-scorecard-head strong { display: block; font-size: 16px; color: var(--text); }
+.preset-breakdown { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset-pill { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 12px; color: var(--mute); }
+.preset-pill strong { color: var(--text); }

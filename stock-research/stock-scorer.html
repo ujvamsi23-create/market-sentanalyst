@@ -659,6 +659,122 @@ footer {
     overflow: visible;
   }
 }
+body.hosted.desk-embed {
+  color-scheme: light;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --line: #e4e4e7;
+  --text: #18181b;
+  --muted: #52525b;
+  --amber: #18181b;
+  --violet: #18181b;
+  --mint: #15803d;
+  --rose: #b91c1c;
+}
+body.hosted.desk-embed .panel,
+body.hosted.desk-embed .card,
+body.hosted.desk-embed .readout,
+body.hosted.desk-embed .instrument,
+body.hosted.desk-embed .instrument.optics {
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  box-shadow: none;
+}
+body.hosted.desk-embed .notice,
+body.hosted.desk-embed .coverage-strip,
+body.hosted.desk-embed #message {
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  color: #3f3f46;
+}
+body.hosted.desk-embed #message:empty {
+  display: none;
+}
+body.hosted.desk-embed .coverage-strip:before {
+  background: #18181b;
+}
+body.hosted.desk-embed label {
+  color: #3f3f46;
+}
+body.hosted.desk-embed input,
+body.hosted.desk-embed select,
+body.hosted.desk-embed textarea {
+  background: #ffffff;
+  color: #18181b;
+  border: 1px solid #d4d4d8;
+}
+body.hosted.desk-embed .dial {
+  background: conic-gradient(from 220deg, #18181b var(--arc, 0%), #e4e4e7 0);
+  border-color: #f4f4f5;
+}
+body.hosted.desk-embed .dial:before {
+  background: #ffffff;
+  border-color: #e4e4e7;
+}
+body.hosted.desk-embed .big {
+  color: #18181b;
+}
+body.hosted.desk-embed .bar {
+  background: #e4e4e7;
+}
+body.hosted.desk-embed .bar i {
+  background: #18181b;
+}
+body.hosted.desk-embed th {
+  color: #52525b;
+}
+body.hosted.desk-embed .matrix td[data-band="3"],
+body.hosted.desk-embed .matrix td[data-band="4"] {
+  background: #f0fdf4;
+}
+body.hosted.desk-embed .matrix td[data-band="1"],
+body.hosted.desk-embed .matrix td[data-band="2"] {
+  background: #fafafa;
+}
+body.hosted.desk-embed .matrix td[data-band="4"] strong {
+  color: #15803d;
+}
+body.hosted.desk-embed button:not(.secondary) {
+  background: #18181b;
+  color: #ffffff;
+}
+body.hosted.desk-embed button.secondary,
+body.hosted.desk-embed #nav button {
+  background: #ffffff;
+  color: #18181b;
+  border: 1px solid #d4d4d8;
+}
+body.hosted.desk-embed #nav button.active,
+body.hosted.desk-embed #nav button[data-page="trend"].active {
+  background: #18181b;
+  color: #ffffff;
+  border-color: #18181b;
+}
+.ai-explain-box {
+  margin-top: 14px;
+  display: grid;
+  gap: 10px;
+}
+.ai-explain-out:empty {
+  display: none;
+}
+.ai-explain-card {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+}
+.ai-explain-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.ai-explain-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
 </style></head><body>
 <header class="lab-head"><b>PARALLAX</b><strong>Signal lab</strong><p>Fundamental research for Indian equities</p></header>
 <main><nav id="nav" aria-label="Signal lab views">
@@ -775,6 +891,8 @@ function renderGrowth(c, saveRecent=true){
     const scored=series.filter(cell=>finite(cell.points));
     return {total:scored.reduce((sum,cell)=>sum+cell.points,0),max:scored.length*4};
   });
+  const scorableTotal=coverage.reduce((s,x)=>s+x.total,0), scorableMax=coverage.reduce((s,x)=>s+x.max,0);
+  const scorablePct=scorableMax?Math.round(scorableTotal/scorableMax*1000)/10:null;
   const label=complete?(g.score>=76?'Strong growth':g.score>=50?'Watchlist range':'Weak growth'):'Partial assessment';
   const breakdown=coverage.map(({total,max},i)=>'<div class="bar-row"><span>'+shortNames[i]+'</span><span class="bar" aria-hidden="true"><i style="width:'+(max===20?total*5:0)+'%"></i></span><b>'+(max?total+'/'+max:'—')+(max>0&&max<20?'*':'')+'</b></div>').join('');
   const tableRows=names.map((name,i)=>'<tr><th scope="row">'+name+'</th>'+g.measures[i].map(cell=>{
@@ -786,10 +904,11 @@ function renderGrowth(c, saveRecent=true){
   }).join('')+'<td><b>'+(coverage[i].max?coverage[i].total+'/'+coverage[i].max:'—')+'</b></td></tr>').join('');
   const explanation=[g.hasBaseline?'N/A means the prior-year baseline was zero or negative.':null,
     g.hasMissing?'Missing means a required annual observation was unavailable.':null].filter(Boolean).join(' ');
+  const aiPanel=c.symbol?'<div class="ai-explain-box"><button type="button" class="secondary ai-explain-btn" data-ai-explain="'+esc(c.symbol)+'">Explain score &amp; what happened (Local AI)</button><div class="ai-explain-out"></div></div>':'';
   $('growthResult').innerHTML='<article class="readout"><div class="dial" style="--arc:'+(g.score??0)+'%">'+
     (complete?'<strong class="big">'+fmt(g.score)+'</strong><small>/ 100</small>':'<strong class="score-unavailable">Score unavailable</strong><small>'+g.available+'/25 cells</small>')+'</div>'+
-    '<div><span class="eyebrow">'+esc(c.symbol)+' / '+label+'</span><h2>'+esc(c.name||c.symbol)+'</h2><p class="muted">Market cap ₹'+fmt(c.marketCapCr)+' crore</p></div>'+
-    '<div class="score-bars" aria-label="Points by financial measure">'+breakdown+(coverage.some(({max})=>max>0&&max<20)?'<small>* Subtotal for scorable years</small>':'')+'</div></article>'+
+    '<div><span class="eyebrow">'+esc(c.symbol)+' / '+label+'</span><h2>'+esc(c.name||c.symbol)+'</h2><p class="muted">Market cap ₹'+fmt(c.marketCapCr)+' crore'+(!complete&&scorableMax?' · Scorable subtotal '+scorableTotal+'/'+scorableMax+' ('+scorablePct+'%)':'')+'</p></div>'+
+    '<div class="score-bars" aria-label="Points by financial measure">'+breakdown+(coverage.some(({max})=>max>0&&max<20)?'<small>* Subtotal for scorable years</small>':'')+'</div></article>'+aiPanel+
     '<article class="panel"><h2>Annual score grid</h2><p class="muted">Each cell shows points out of four and the underlying percentage.</p>'+
     (complete?'':'<p class="muted">The overall score requires all 25 cells. '+explanation+'</p>')+
     (g.years.length?'<div class="table"><table class="matrix"><thead><tr><th scope="col">Measure</th>'+g.years.map(year=>'<th scope="col">FY'+year+'</th>').join('')+'<th scope="col">Points available</th></tr></thead><tbody>'+tableRows+'</tbody></table></div>':'<p>No annual financial statements available.</p>')+'</article>'+raw(c);
@@ -815,7 +934,7 @@ function renderRanking(){let order={Candidate:0,Watchlist:1,'Screened out':2,'Ne
   $('rankPrev').disabled=rankPage===0;$('rankNext').disabled=offset+pageSize>=rows.length;
   $('rankRows').innerHTML=rows.slice(offset,offset+pageSize).map(r=>'<tr data-symbol="'+esc(r.c.symbol)+'" tabindex="0" aria-label="Inspect '+esc(r.c.symbol)+'"><td>'+ (r.rank??'—')+'</td><td><b>'+esc(r.c.symbol)+'</b><br><small>'+esc(r.c.name)+'</small></td><td>'+fmt(r.g.score)+'</td><td>'+r.t.verdict+'</td><td><span class="status">'+r.status+'</span></td><td>'+esc(r.reason)+'</td></tr>').join('')||'<tr><td colspan="6">No matches.</td></tr>';}
 function attempt(fn){try{$('message').textContent='';fn();}catch(e){$('message').textContent=e.message;}}
-document.addEventListener('click',e=>{let p=e.target.closest('[data-page]');if(p)show(p.dataset.page);let r=e.target.closest('tr[data-symbol]');if(r){$('growthCompany').value=r.dataset.symbol;show('growth');$('scoreGrowth').click();}});document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-symbol]'))e.target.click();});
+document.addEventListener('click',e=>{let ex=e.target.closest('[data-ai-explain]');if(ex){explainScoreWithAI(ex.dataset.aiExplain,ex.parentElement.querySelector('.ai-explain-out'),ex);return;}let p=e.target.closest('[data-page]');if(p)show(p.dataset.page);let r=e.target.closest('tr[data-symbol]');if(r){$('growthCompany').value=r.dataset.symbol;show('growth');$('scoreGrowth').click();}});document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr[data-symbol]'))e.target.click();});
 $('rankPrev').onclick=()=>{rankPage--;renderRanking();};$('rankNext').onclick=()=>{rankPage++;renderRanking();};
 ['level','period'].forEach(id=>$(id).addEventListener('change',()=>{if(activeView==='trend')refreshInstrument();}));
 $('scoreGrowth').onclick=()=>scoreSelected('growth',renderGrowth);$('scoreTrend').onclick=()=>scoreSelected('trend',renderTrend);['growthCompany','trendCompany'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')$(id==='growthCompany'?'scoreGrowth':'scoreTrend').click();}));['search','statusFilter','rankLevel'].forEach(id=>$(id).addEventListener('input',()=>{rankPage=0;renderRanking();}));
@@ -897,5 +1016,44 @@ function setNSESchema(){let t=nseTools.find(t=>t.name===$('nseTool').value);$('n
 $('nseTool').onchange=setNSESchema;$('nseServer').onchange=()=>{nseTools=[];$('nseTool').innerHTML='<option value="">Connect first</option>';$('nseSchema').textContent='Reconnect to discover this server.';};
 $('queryNSE').onclick=()=>serviceAction(async()=>{let result=await requestAPI('/api/nse-call',{server:$('nseServer').value,tool:$('nseTool').value,arguments:JSON.parse($('nseArgs').value)});$('nseOutput').textContent=JSON.stringify(result,null,2);});
 const connection=connectBackend();
+function localPresetDiagnosis(c){
+  if(!c)return [];
+  const g=growth(c),tMod=trends(c,'moderate',10),tStr=trends(c,'strict',10),scr=analyse(c,'moderate');
+  const cov=g.measures.map((s,i)=>{const sc=s.filter(x=>finite(x.points));return shortNames[i]+' '+(sc.length?sc.reduce((a,b)=>a+b.points,0)+'/'+(sc.length*4)+(sc.length<5?'*':''):'—');});
+  const tot=g.measures.flat().filter(x=>finite(x.points)),pts=tot.reduce((s,x)=>s+x.points,0),max=tot.length*4;
+  const causes=[];
+  g.measures.forEach((s,i)=>s.forEach((cell,j)=>{if(cell.issue)causes.push(shortNames[i]+' FY'+g.years[j]+': '+cell.detail);}));
+  return [
+    {heading:'Preset Score & Breakdown',text:(finite(g.score)?'Growth Vector '+g.score+'/100. ':'Partial Assessment ('+g.available+'/25 cells · scorable subtotal '+pts+'/'+max+(max?' = '+Math.round(pts/max*1000)/10+'%':'')+'). ')+cov.join(', ')+'.'},
+    {heading:'What Happened',text:causes.length?causes.join('; ')+'.':'All 25 Growth Vector cells scored cleanly using <5%->0..>=20%->4 preset bands.'},
+    {heading:'Trend Orbit & Screen Verdict',text:'Moderate Trend Orbit: '+tMod.verdict+' ('+tMod.items.filter(x=>x.pass).length+'/4); Strict: '+tStr.verdict+' ('+tStr.items.filter(x=>x.pass).length+'/4). Universe Screen: '+scr.status+' ('+scr.reason+').'}
+  ];
+}
+async function explainScoreWithAI(sym,out,btn){
+  if(!out)return;
+  const c=selectedCompany(sym);
+  if(btn)btn.disabled=true;
+  out.innerHTML='<div class="ai-explain-card"><p class="muted">Synthesizing preset score explanation for '+esc(sym)+'…</p></div>';
+  try{
+    if(typeof location!=='undefined'&&location.pathname.startsWith('/scorer')){
+      const me=await fetch('/api/me');
+      if(me.ok){
+        const u=await me.json();
+        const res=await fetch('/api/ai/explain',{method:'POST',headers:{'Content-Type':'application/json','X-Desk-User':u.username||''},body:JSON.stringify({topic:'scorer',symbol:sym})});
+        if(res.ok){
+          const report=await res.json();
+          const rows=(report.blocks||[]).map(b=>{const idx=b.text.indexOf(' | ');return idx>=0?{heading:b.text.slice(0,idx),text:b.text.slice(idx+3)}:{heading:'Summary',text:b.text};});
+          out.innerHTML='<div class="ai-explain-card"><span class="eyebrow">Open-Source AI · '+esc(report.model||'parallax-research')+'</span>'+rows.map(r=>'<h3>'+esc(r.heading)+'</h3><p>'+esc(r.text)+'</p>').join('')+'</div>';
+          return;
+        }
+      }
+    }
+    const fallback=localPresetDiagnosis(c);
+    out.innerHTML='<div class="ai-explain-card"><span class="eyebrow">Signal Lab Preset Analysis (Offline Rulebook)</span>'+fallback.map(r=>'<h3>'+esc(r.heading)+'</h3><p>'+esc(r.text)+'</p>').join('')+'</div>';
+  }catch{
+    const fallback=localPresetDiagnosis(c);
+    out.innerHTML='<div class="ai-explain-card"><span class="eyebrow">Signal Lab Preset Analysis</span>'+fallback.map(r=>'<h3>'+esc(r.heading)+'</h3><p>'+esc(r.text)+'</p>').join('')+'</div>';
+  }finally{if(btn)btn.disabled=false;}
+}
 </script>
 </body></html>

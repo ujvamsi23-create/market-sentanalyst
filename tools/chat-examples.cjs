@@ -76,11 +76,19 @@ const data = {
       "What is TCS's return on equity?",
       "Review the valuation ratios for IOC", "Give the earnings valuation of Bharat Petroleum", "Is HDFC Bank expensive based on price to book?",
       "Show valuation ratios for Sun Pharma", "What are TCS's valuation multiples?",
-      "Check operating margins and profit growth for Coal India", "What is the P/E and P/B ratio of ONGC?"
+      "Check operating margins and profit growth for Coal India", "What is the P/E and P/B ratio of ONGC?",
+      "Score WSTCSTPAPR using Growth Vector and Trend Orbit presets",
+      "Why does West Coast Paper Mills show Score unavailable 23/25 cells?",
+      "Explain what happened in WSTCSTPAPR partial assessment and scorable years",
+      "Generate Signal Lab preset score for TCS",
+      "Test Trend Orbit strict preset on INFY",
+      "Score RELIANCE across Sales Profit Margin ROCE Tax",
+      "Why is KPITTECH rated Watchlist or Candidate on the screen?"
     ],
     test: [
       "Pull the annual revenue and net profit of BEL", "What are Oil India's valuation ratios?",
-      "How leveraged is the balance sheet of JSW Steel?", "Review the latest reported earnings of SUNPHARMA"
+      "How leveraged is the balance sheet of JSW Steel?", "Review the latest reported earnings of SUNPHARMA",
+      "Generate the Growth Vector score and explain what happened for WSTCSTPAPR"
     ]
   },
   education: {
@@ -98,12 +106,14 @@ const data = {
       "Explain how passive funds copy their benchmark",
       "What is a SIP and how does it work?", "What is SIP investing?", "Explain how CAGR differs from simple returns", "Explain why index trackers can deviate from a benchmark",
       "How does an iron condor target 2 percent monthly income?", "Explain how a bull put spread works for income setups",
+      "How does Signal Lab Growth Vector score companies from presets?", "Why do negative baselines make cells N/A in Growth Vector?",
       "When should I adjust or roll a bear call spread?", "What is probability of profit POP and how are OI walls used?"
     ],
     test: [
       "Explain the difference between enterprise value and market capitalization", "How does a trailing stop work?",
       "What does open interest mean in options?", "Explain how an index fund tracks a benchmark",
-      "How do covered calls and collars protect equity downside?"
+      "How do covered calls and collars protect equity downside?",
+      "How does Trend Orbit Moderate differ from Strict sensitivity?"
     ]
   },
   math: {
