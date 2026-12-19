@@ -1,6 +1,6 @@
 'use strict';
 const endpoint='http://127.0.0.1:11434/api/chat';
-const localModel=/^(?:parallax-research|qwen3\.5:(?:0\.8b|2b|4b))$/;
+const localModel=/^(?:parallax-research(?::latest)?|qwen3\.5:(?:0\.8b|2b|4b|9b))$/;
 
 async function smoke(model,{request=fetch,timeout=150000}={}) {
   if(!localModel.test(model))throw Error('Choose one of the supported local models.');

@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {writeJsonAtomicSync}=require('./json-cache.cjs');
 const saved=require('./snapshots.json');
 for(const [symbol,row] of Object.entries(require('./equity-observations.json').stock)){
  if(!saved.stock[symbol]||row.asOf>saved.stock[symbol].asOf)saved.stock[symbol]=row;
@@ -54,7 +55,7 @@ async function retrieve(kind,key){
    const rows=await json('https://api.mfapi.in/mf/search?q='+encodeURIComponent(key));if(!Array.isArray(rows))throw Error('Invalid scheme list');
    data={items:rows.filter(x=>Number.isInteger(x.schemeCode)&&typeof x.schemeName==='string').slice(0,60).map(x=>({code:String(x.schemeCode),name:x.schemeName}))};
   }
-  const checked=Date.now();fs.writeFileSync(file+'.tmp',JSON.stringify({data,checked}));fs.renameSync(file+'.tmp',file);
+  const checked=Date.now();writeJsonAtomicSync(file,{data,checked});
   return {...data,delivery:'Provider response',checked};
  }catch{
   const backup=cache?.data||(kind==='search'?{items:Object.values(saved.fund).filter(x=>x.name.toLowerCase().includes(key.toLowerCase())||x.symbol===key).map(x=>({code:x.symbol,name:x.name}))}:saved[kind]?.[key]);

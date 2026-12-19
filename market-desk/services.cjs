@@ -77,9 +77,10 @@ async function notebook(){
    if(action==='list')return book;
    if(action==='save'){
      if(!['Watchlist','Journal'].includes(v.kind)||typeof v.symbol!=='string'||!/^[-A-Z0-9&_.]{1,32}$/.test(v.symbol)||typeof v.note!=='string'||v.note.length>3000)fail(400,'Check the ticker and note.');
-     if(v.kind==='Watchlist'&&book.entries.some(e=>e.kind==='Watchlist'&&e.symbol===v.symbol))return book;
+     const targetKind=v.instrument||(/^\d{5,7}$/.test(v.symbol)?'fund':'stock');
+     if(v.kind==='Watchlist'&&book.entries.some(e=>e.kind==='Watchlist'&&e.symbol===v.symbol&&(e.instrument||(/^\d{5,7}$/.test(e.symbol)?'fund':'stock'))===targetKind))return book;
      if(book.entries.length>=1000)fail(400,'This account has 1,000 entries. Export or remove older entries.');
-     book.entries.unshift({id:crypto.randomUUID(),kind:v.kind,symbol:v.symbol,...(['fund','stock'].includes(v.instrument)?{instrument:v.instrument}:{}),note:v.note,when:Date.now()});
+     book.entries.unshift({id:crypto.randomUUID(),kind:v.kind,symbol:v.symbol,...(['fund','stock','us'].includes(v.instrument)?{instrument:v.instrument}:{}),note:v.note,when:Date.now()});
    }else if(action==='remove'){book.entries=book.entries.filter(e=>e.id!==v.id);}
    else if(action==='holding'||action==='position'){
      if((action==='holding'&&typeof v.holding!=='boolean')||typeof v.id!=='string')fail(400,'Choose whether you hold this instrument.');
@@ -96,17 +97,19 @@ async function notebook(){
        else{entry.holding=true;entry.position={quantity,unitCost};}
      }
    }
-   else if(action==='preference'){if(!['Morning','AIDesk','Stocks','Funds','Swing','Options','Watchlist','Notebook','Scorer','Account'].includes(v.home))fail(400,'Unknown section.');book.home=v.home;}
+   else if(action==='preference'){if(!['Morning','AIDesk','Stocks','Funds','Swing','US','Options','Calculator','Watchlist','Notebook','Scorer','Account'].includes(v.home))fail(400,'Unknown section.');book.home=v.home;}
    else fail(404,'Unknown notebook action.');
    book.revision++;await store.put(user,cipher.encrypt(user,book));return book;
  }
- return async(action,v)=>{
+ const fn=async(action,v)=>{
    if(action==='health'||action==='list')return edit(action,v);
    const user=v.owner;
    const pending=(changes.get(user)||Promise.resolve()).catch(()=>{}).then(()=>edit(action,v));
    changes.set(user,pending);
    try{return await pending;}finally{if(changes.get(user)===pending)changes.delete(user);}
  };
+ fn.close=()=>store.close();
+ return fn;
 }
 async function boot(){
  const role=process.argv[2];

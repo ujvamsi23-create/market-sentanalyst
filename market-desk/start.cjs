@@ -76,7 +76,8 @@ async function main(){
  const deadline=Date.now()+30000;
  while(Object.values(services).some(s=>!s.ready())&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
  const checks=Object.fromEntries(await Promise.all(Object.entries(services).map(async([k,s])=>[k,await s.call('health')])));
- const app=gateway(services,mode);
+ const learningKey=crypto.createHmac('sha256',Buffer.from(cfg.noteKey,'hex')).update('parallax/chat-learning/v1').digest();
+ const app=gateway(services,mode,require('./services.cjs').notebookCipher(learningKey));
  let updateRequest;
  if(process.connected)process.on('message',async message=>{
   if(message?.type==='cancel-update'&&message.id===updateRequest){

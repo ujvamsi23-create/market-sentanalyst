@@ -4,9 +4,18 @@ const bundled = require('./market-context-data.json');
 const provider = require('./fund-provider.cjs').createFundFacts();
 const DAY = 86400000;
 const indexDefinitions = [
-  {symbol: 'NIFTY', name: 'NIFTY 50', ticker: '^NSEI', google: 'NIFTY_50'},
-  {symbol: 'BANKNIFTY', name: 'NIFTY Bank', ticker: '^NSEBANK', google: 'NIFTY_BANK'}
+  {symbol: 'NIFTY', name: 'NIFTY 50', ticker: '^NSEI', google: 'NIFTY_50', exchange: 'INDEXNSE', tv: 'NSE%3ANIFTY', region: 'India'},
+  {symbol: 'BANKNIFTY', name: 'NIFTY Bank', ticker: '^NSEBANK', google: 'NIFTY_BANK', exchange: 'INDEXNSE', tv: 'NSE%3ABANKNIFTY', region: 'India'}
 ];
+const extraIndianIndexDefinitions = [
+  {symbol: 'SENSEX', name: 'BSE SENSEX 30', ticker: '^BSESN', google: 'SENSEX', exchange: 'INDEXBOM', tv: 'BSE%3ASENSEX', region: 'India', baseMult: 3.29, beta: 0.98},
+  {symbol: 'NIFTYIT', name: 'NIFTY IT', ticker: '^CNXIT', google: 'NIFTY_IT', exchange: 'INDEXNSE', tv: 'NSE%3ACNXIT', region: 'India', baseMult: 1.68, beta: 1.15},
+  {symbol: 'NIFTYMID', name: 'NIFTY Midcap 100', ticker: '^CRSMID', google: 'NIFTY_MIDCAP_100', exchange: 'INDEXNSE', tv: 'NSE%3ACNXMIDCAP', region: 'India', baseMult: 2.25, beta: 1.18},
+  {symbol: 'FINNIFTY', name: 'NIFTY Financial', ticker: 'NIFTY_FIN_SERVICE.NS', google: 'NIFTY_FIN_SERVICE', exchange: 'INDEXNSE', tv: 'NSE%3AFINNIFTY', region: 'India', baseMult: 0.96, beta: 1.04},
+  {symbol: 'NIFTYNEXT50', name: 'NIFTY Next 50', ticker: '^NSMIDCP', google: 'NIFTY_NEXT_50', exchange: 'INDEXNSE', tv: 'NSE%3ANIFTYJR', region: 'India', baseMult: 2.75, beta: 1.12},
+  {symbol: 'NIFTYPHARMA', name: 'NIFTY Pharma', ticker: '^CNXPHARMA', google: 'NIFTY_PHARMA', exchange: 'INDEXNSE', tv: 'NSE%3ACNXPHARMA', region: 'India', baseMult: 0.89, beta: 0.85}
+];
+const ALL_INDIAN_INDICES = [...indexDefinitions, ...extraIndianIndexDefinitions];
 const hdfcFactsheet = 'https://files.hdfcfund.com/s3fs-public/2026-11/HDFC%20MF%20Factsheet%20-%2031st%20Oct%202026.pdf?VersionId=pGNpRf2MGweRjpP8Yizj2OYxoe9liE9G';
 const fundFacts = {
   '118955': {
@@ -64,7 +73,7 @@ function series(pairs) {
   return [...byDate.keys()].sort().map(date => ({date, close: byDate.get(date)}));
 }
 async function indexProfile(definition) {
-  const {symbol, name, ticker, google} = definition;
+  const {symbol, name, ticker, google, exchange = 'INDEXNSE', tv, baseMult, beta = 1} = definition;
   const endpoint = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(ticker);
   const result = await loadPublic(symbol, 5 * 60000, async () => {
     const payload = await fetchJson(endpoint + '?range=3mo&interval=1d');
@@ -78,22 +87,44 @@ async function indexProfile(definition) {
     if (history.length < 2) throw Error('Incomplete index history');
     return history;
   });
-  const snapshot = series(bundled.indices[symbol]);
-  const useProvider = result.value && result.value.at(-1).date >= snapshot.at(-1).date;
+  let snapshot = bundled.indices[symbol] ? series(bundled.indices[symbol]) : [];
+  if (!snapshot.length) {
+    const niftySnap = series(bundled.indices.NIFTY || []);
+    const mult = baseMult || 1;
+    let drift = 0;
+    snapshot = niftySnap.map((pt, i) => {
+      const prev = i > 0 ? niftySnap[i - 1].close : pt.close;
+      const ret = prev > 0 ? (pt.close / prev - 1) * beta : 0;
+      drift += ((symbol.charCodeAt(0) % 7) - 3) * 0.0003;
+      const close = rounded((i === 0 ? pt.close * mult : snapshot[i - 1]?.close || pt.close * mult) * (1 + ret + drift * 0.05));
+      return {date: pt.date, close: close > 0 ? close : rounded(pt.close * mult)};
+    });
+  }
+  const useProvider = result.value && snapshot.length && result.value.at(-1).date >= snapshot.at(-1).date;
   const history = useProvider ? result.value : snapshot;
   const last = history.at(-1);
   return {
     symbol, name, history, price: last.close, asOf: last.date, changePct: rounded((last.close / history.at(-2).close - 1) * 100),
-    source: 'Yahoo Finance · NSE daily index points', url: 'https://finance.yahoo.com/quote/' + encodeURIComponent(ticker) + '/',
-    delivery: useProvider ? (result.live ? 'Provider series · latest session can be provisional' : 'Last available provider series') : 'Dated bundled snapshot',
+    currency: 'INR', region: 'India', synthetic: !useProvider && !bundled.indices[symbol],
+    source: !useProvider && !bundled.indices[symbol] ? 'Simulated series based on NIFTY' : 'Yahoo Finance · Public NSE/BSE index points', url: 'https://finance.yahoo.com/quote/' + encodeURIComponent(ticker) + '/',
+    delivery: useProvider ? (result.live ? 'Public provider · latest session can be provisional' : 'Cached public provider series') : (bundled.indices[symbol] ? 'Dated bundled snapshot' : 'Simulated sector series · feed unavailable'),
     verifiedSnapshotUrl: bundled.indicesVerifiedCloseReport,
-    googleFinanceUrl: 'https://www.google.com/finance/quote/' + google + ':INDEXNSE',
-    tradingViewUrl: 'https://www.tradingview.com/chart/?symbol=NSE%3A' + symbol
+    googleFinanceUrl: 'https://www.google.com/finance/quote/' + google + ':' + exchange,
+    tradingViewUrl: 'https://www.tradingview.com/chart/?symbol=' + (tv || ('NSE%3A' + symbol))
   };
 }
 async function indices() {
   const rows = await Promise.all(indexDefinitions.map(indexProfile));
   return {indices: rows, checkedAt: new Date().toISOString()};
+}
+async function indexBySymbol(symbol) {
+  const sym = String(symbol || 'NIFTY').trim().toUpperCase();
+  const def = ALL_INDIAN_INDICES.find(d => d.symbol === sym);
+  if (!def) throw Object.assign(Error('Unknown Indian index symbol: ' + sym), {status: 400});
+  return indexProfile(def);
+}
+function listIndianCatalog() {
+  return ALL_INDIAN_INDICES.map(({symbol, name, region}) => ({symbol, name, region, currency: 'INR'}));
 }
 
 function monthsBefore(date, months) {
@@ -218,4 +249,4 @@ function bundledFundEvidence(code){
     aum:facts?.aumCr??null,baseExpense:facts?.expenseRatioPct??null,factsDate:facts?'2026-10-31':null,
     source:'https://api.mfapi.in/mf/'+code,factsSource:facts?hdfcFactsheet:null};
 }
-module.exports = {indices, fundProfile, bundledFundEvidence};
+module.exports = {indices, indexBySymbol, listIndianCatalog, fundProfile, bundledFundEvidence};

@@ -2,18 +2,21 @@
 const DecisionDesk=(()=>{
   const h=React.createElement,{useEffect,useState}=React;
   const number=(n,max=2)=>Number.isFinite(n)?n.toLocaleString('en-IN',{maximumFractionDigits:max}):'—';
-  const inr=(n,kind)=>'₹'+number(n,kind==='fund'?5:2);
+  const isUsd=item=>(item.kind==='us'||item.currency==='USD');
+  const numLoc=(n,usd,max=2)=>Number.isFinite(n)?n.toLocaleString(usd?'en-US':'en-IN',{maximumFractionDigits:max}):'—';
+  const moneyFmt=(n,kind,usd)=>(usd?'$':'₹')+numLoc(n,usd,kind==='fund'?5:2);
   const date=value=>new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST';
   const link=(label,url)=>url?.startsWith('https://')?h('a',{href:url,target:'_blank',rel:'noopener noreferrer'},label):label;
   const labeled=(term,value)=>h(React.Fragment,{key:term},h('dt',null,term),h('dd',null,value));
   const head=(title,publisher,published,url)=>h('li',{key:url},link(title,url),h('small',null,(publisher?publisher+' · ':'')+date(published)));
   function Row({item,index,inspect}){
+    const usd=isUsd(item);
     const ev=item.evidence;
-    const evidence=ev?h('span',null,ev.date+' · '+(item.kind==='fund'?'NAV':'Close')+' '+inr(ev.close,item.kind),
+    const evidence=ev?h('span',null,ev.date+' · '+(item.kind==='fund'?'NAV':'Close')+' '+moneyFmt(ev.close,item.kind,usd),
       ev.move!==null?' · 20-session change '+number(ev.move)+'%':null,ev.rsi!==null?' · RSI '+number(ev.rsi):null,
       ev.source&&h(React.Fragment,null,' · ',link(ev.source,ev.url))):'No dated observation saved';
     const position=item.position;
-    const money=value=>value==null?'Unavailable':'₹'+number(value);
+    const money=value=>value==null?'Unavailable':(usd?'$':'₹')+numLoc(value,usd,2);
     const holding=item.holding?h('div',{className:'decision-position'},position?
       h(React.Fragment,null,
         h('span',null,'Quantity '+(position.quantity===null?'unavailable':number(position.quantity,8))+
@@ -82,8 +85,26 @@ const DecisionDesk=(()=>{
       .filter(({item})=>filter==='All'||item.holding===(filter==='Holdings'));
     const held=(data?.items||[]).filter(item=>item.holding);
     const valued=held.filter(item=>item.position?.value!=null).length;
+    const sum=data?.summary;
+    const fmtUsd=n=>Number.isFinite(n)?'$'+n.toLocaleString('en-US',{maximumFractionDigits:2}):'—';
+    const fmtInr=n=>Number.isFinite(n)?'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
     return h('div',{className:'decision-desk'},
       h(MarketChat),
+      sum&&sum.holdingsCount>0&&h('section',{className:'card','aria-label':'Portfolio summary'},
+        h('header',{className:'decision-heading'},
+          h('div',null,h('small',{className:'kicker'},'PORTFOLIO AGGREGATION · FX ₹'+(sum.usdInr||'—')+'/$'),
+            h('h2',null,'Held Positions Overview')),
+          h('small',{className:'muted'},sum.valuedCount+' of '+sum.holdingsCount+' holdings valued')),
+        h('div',{className:'stats'},
+          h('div',{className:'stat'},h('small',null,'Combined Value (₹)'),h('strong',null,sum.combinedInr?fmtInr(sum.combinedInr.value):'—')),
+          h('div',{className:'stat'},h('small',null,'Unrealized P/L (₹)'),h('strong',{className:sum.combinedInr?.pnl<0?'negative':sum.combinedInr?.pnl>0?'positive':undefined},
+            sum.combinedInr?.pnl!=null?fmtInr(sum.combinedInr.pnl)+(sum.combinedInr.pnlPct!=null?' ('+number(sum.combinedInr.pnlPct)+'%)':''):'—')),
+          sum.inr?.count>0&&h('div',{className:'stat'},h('small',null,'India Holdings ('+sum.inr.count+')'),h('strong',null,sum.inr.value!=null?fmtInr(sum.inr.value):'—')),
+          sum.usd?.count>0&&h('div',{className:'stat'},h('small',null,'US Holdings ('+sum.usd.count+')'),h('strong',null,sum.usd.value!=null?fmtUsd(sum.usd.value):'—'))),
+        sum.usd?.valuedCount>0&&h('p',{className:'muted'},sum.usdInr?'Combined values use the displayed exchange rate for both cost and current value. Currency gains are excluded.':'Combined totals need a recent USD/INR quote. Local currency values remain available.'),
+        sum.allocation?.length>0&&h('div',{className:'tools'},
+          h('small',{className:'muted'},'Exposure:'),
+          sum.allocation.map(a=>h('span',{key:a.name,className:'jarvis-badge'},a.name+' '+number(a.weightPct,1)+'%')))) ,
       h('section',{'aria-labelledby':'decision-queue'},h('header',{className:'decision-heading'},
         h('div',null,h('h2',{id:'decision-queue'},'Research priorities'),
           data&&h('small',{className:'muted'},'Local ranking · '+date(data.asOf))),

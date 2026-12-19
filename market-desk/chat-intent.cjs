@@ -9,7 +9,7 @@ function features(text) {
     .replace(/\b(?:rs\.?|inr|rupees?)\b|₹/g, ' currency ')
     .replace(/%/g, ' percent ')
     .replace(/\b\d+(?:[.,]\d+)*\b/g, ' amount ')
-    .replace(/\b(?:prices|shares|indices|levels|ratios|rates|headlines|returns|funds|schemes|yields|averages|markets|options|stocks)\b/g,
+    .replace(/\b(?:prices|shares|indices|levels|ratios|rates|headlines|returns|funds|schemes|yields|averages|markets|options|stocks|valuations|quotes|filings|announcements|updates|multiples|margins|breakouts)\b/g,
       word => word === 'indices' ? 'index' : word.slice(0, -1));
   const tokens = normalized.match(/[a-z][a-z0-9]*/g) ?? [];
   const result = new Set();
@@ -22,22 +22,31 @@ function features(text) {
   return [...result];
 }
 
-function predict(text, model) {
+function predict(text, model, onlineCounts) {
   const scores = model.labels.map(() => 0);
   let matched = 0;
   for (const feature of features(text)) {
     const weights = Object.hasOwn(model.weights, feature) ? model.weights[feature] : null;
-    if (!weights) continue;
+    const online = onlineCounts && Object.hasOwn(onlineCounts, feature) ? onlineCounts[feature] : null;
+    if (!weights && !online) continue;
     matched++;
-    weights.forEach((weight, index) => { scores[index] += weight; });
+    if (weights) weights.forEach((weight, index) => { scores[index] += weight; });
+    if (online) {
+      const total = online.reduce((sum, n) => sum + n, 0);
+      if (total > 0) {
+        const logs = online.map(count => Math.log((count + 1) / (total + model.labels.length)));
+        const mean = logs.reduce((sum, value) => sum + value, 0) / model.labels.length;
+        logs.forEach((value, index) => { scores[index] += Math.round(70 * (value - mean)); });
+      }
+    }
   }
   if (!matched) return 'education';
   const order = scores.map((score, index) => ({score, index})).sort((left, right) => right.score - left.score);
   return order[0].score - order[1].score >= model.margin ? model.labels[order[0].index] : 'education';
 }
 
-function classify(text) {
-  return predict(text, require('./chat-weights.json'));
+function classify(text, onlineCounts) {
+  return predict(text, require('./chat-weights.json'), onlineCounts);
 }
 
 module.exports = {classify, features, predict};

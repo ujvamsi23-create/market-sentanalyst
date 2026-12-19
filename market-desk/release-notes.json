@@ -1,11 +1,12 @@
 {
-  "version": "1.9.1",
+  "version": "1.10.0",
   "highlights": [
-    "Local AI selects the largest supported Qwen model that fits available RAM, pauses under pressure and releases memory after each answer.",
-    "Gemini backup can now prefer Pro when your project supports it. Flash remains the default.",
-    "Explore equity, NAV and index charts with period returns, date and price tooltips, keyboard inspection and expanded views. Stocks support lines, candles, RSI, volume and trend overlays.",
-    "Ask Market chat on AI desk about NSE news, indices, stocks and funds. A locally trained classifier selects evidence and a built-in calculator handles common financial questions.",
-    "Enable optional Gemini backup for this tab. On local chat failure, Google receives the question, recent chat context and relevant public observations. Quotas or charges may apply.",
-    "Find sections faster on mobile, filter saved holdings and compare calculator results without broken currency amounts."
+    "Explore US stocks and ETFs alongside Indian markets. Compare global indices and draw trend lines with RSI, MACD and support levels.",
+    "The new options studio models multi-leg payoffs, Greeks and price shocks. The calculator adds India and US tax scenarios.",
+    "Morning wire adds volatility, institutional flows and index options when feeds are available. Simulated charts are labelled and excluded from live rankings.",
+    "Market chat learns preferences and corrections separately for each account. Pause or reset learning in AI settings.",
+    "Select a local model or opt into Gemini backup or direct mode. Only the current question and relevant public evidence go to Google.",
+    "System console now shows service health, update history and local Git checkpoints.",
+    "Switch between Investor view and Pro Quant. Export filtered funds and watchlists to CSV, and review portfolio totals by currency."
   ]
 }

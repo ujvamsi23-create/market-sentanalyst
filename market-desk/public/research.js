@@ -40,16 +40,17 @@ const Research=(()=>{
   function Provider({user,children}){
     const [status,setStatus]=useState({connected:false}),[open,setOpen]=useState(false),[error,setError]=useState('');
     const [answers,setAnswers]=useState({}), requestVersion=useRef(0);
-    const [chatTurns,setChatTurns]=useState([]),[chatPending,setChatPending]=useState(''),[chatError,setChatError]=useState('');
-    const [backupEnabled,setBackupEnabled]=useState(false), backupKey=useRef(''), chatRequest=useRef(null);
+    const [chatTurns,setChatTurns]=useState([]),[chatPending,setChatPending]=useState(''),[chatError,setChatError]=useState(''),[lastFailed,setLastFailed]=useState('');
+    const [backupEnabled,setBackupEnabled]=useState(false),[providerMode,setProviderMode]=useState('auto'),[geminiModel,setGeminiModel]=useState('auto');
     const [preferPro,setPreferPro]=useState(false);
+    const backupKey=useRef(''), chatRequest=useRef(null);
     const news=useResource('/api/research/news',300000);
     async function request(action,body,signal){
       const headers={'X-Desk-User':user.username};
       if(body)headers['Content-Type']='application/json';
-      if(action==='session')headers['X-Desk-Poll']='1';
+      if(action.startsWith('session'))headers['X-Desk-Poll']='1';
       const r=await fetch('/api/ai/'+action,{method:body?'POST':'GET',headers,signal,...(body?{body:JSON.stringify(body)}:{})});
-      const value=await r.json();if(!r.ok){if(r.status===401||r.status===409)window.dispatchEvent(new Event('desk-signout'));throw Error(value.error||'Research failed.');}
+      const value=await r.json();if(!r.ok){if(r.status===401||(r.status===409&&/Account changed/.test(value.error)))window.dispatchEvent(new Event('desk-signout'));throw Error(value.error||'Research failed.');}
       return value;
     }
     useEffect(()=>{
@@ -68,33 +69,61 @@ const Research=(()=>{
       return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
     },[user.username]);
     useEffect(()=>()=>{chatRequest.current?.abort();chatRequest.current=null;backupKey.current='';},[]);
-    function setBackup(key,pro=false){
+    function setBackup(config,pro=false){
       if(chatRequest.current){chatRequest.current.abort();chatRequest.current=null;setChatPending('');}
-      if(key!==null)backupKey.current=key.trim();
-      setPreferPro(Boolean(backupKey.current)&&pro);
-      setBackupEnabled(Boolean(backupKey.current));
+      if(typeof config==='string'){
+        backupKey.current=config.trim();
+        setBackupEnabled(Boolean(backupKey.current));
+        setPreferPro(Boolean(backupKey.current)&&pro);
+        if(!backupKey.current&&providerMode==='gemini')setProviderMode('auto');
+        return;
+      }
+      if(config&&typeof config==='object'){
+        if(config.clearKey){backupKey.current='';setBackupEnabled(false);}
+        else if(typeof config.key==='string'&&config.key.trim()){backupKey.current=config.key.trim();setBackupEnabled(true);}
+        const hasKey=Boolean(backupKey.current);
+        if(!hasKey)setPreferPro(false);
+        else if(typeof config.preferPro==='boolean')setPreferPro(config.preferPro);
+        if(config.providerMode)setProviderMode(!hasKey&&config.providerMode==='gemini'?'auto':config.providerMode);
+        else if(!hasKey&&providerMode==='gemini')setProviderMode('auto');
+        if(config.geminiModel)setGeminiModel(config.geminiModel);
+      }
+    }
+    function stopChat(){
+      if(!chatRequest.current)return;
+      chatRequest.current.abort();
+      chatRequest.current=null;
+      setChatPending('');
+      setChatError('Request stopped.');
     }
     function clearChat(){
       chatRequest.current?.abort();
       chatRequest.current=null;
-      setChatTurns([]);setChatPending('');setChatError('');
+      setChatTurns([]);setChatPending('');setChatError('');setLastFailed('');
     }
     async function sendChat(input){
       const question=input.trim().slice(0,600);
-      if(!question||chatRequest.current)return;
+      if(!question||chatRequest.current)return false;
       const controller=new AbortController();
       chatRequest.current=controller;
-      setChatPending(question);setChatError('');
+      setChatPending(question);setChatError('');setLastFailed('');
       const history=chatTurns.slice(-3).map(({question,report})=>({question,
         answer:(report.blocks||[]).map(block=>block.text).join('\n').slice(0,600)}));
       try{
-        const report=await request('chat',{question,history,...(backupKey.current?{geminiKey:backupKey.current,preferPro}:{})},controller.signal);
-        if(chatRequest.current===controller)setChatTurns(turns=>[...turns,{question,report}].slice(-30));
+        const report=await request('chat',{question,history,providerMode,geminiModel,...(backupKey.current&&providerMode!=='local'?{geminiKey:backupKey.current,preferPro}:{})},controller.signal);
+        if(chatRequest.current===controller){setChatTurns(turns=>[...turns,{question,report}].slice(-30));return true;}
       }catch(err){
-        if(chatRequest.current===controller)setChatError(err.message);
+        if(chatRequest.current===controller){setChatError(err.message);setLastFailed(question);}
       }finally{
         if(chatRequest.current===controller){chatRequest.current=null;setChatPending('');}
       }
+      return false;
+    }
+    async function sendFeedback(payload){
+      const res=await request('chat/feedback',payload);
+      if(res?.learning)setStatus(s=>({...s,learning:res.learning}));
+      if(res?.learning?.enabled===false)throw Error('Self-learning is paused.');
+      return res;
     }
     async function change(action,body){
       const id=++requestVersion.current;
@@ -102,24 +131,113 @@ const Research=(()=>{
       if(id===requestVersion.current){setStatus(res);setAnswers({});setError('');}
       return res;
     }
-    const chat={turns:chatTurns,pending:chatPending,error:chatError,backupEnabled,preferPro,send:sendChat,clear:clearChat,setBackup};
+    const chat={turns:chatTurns,pending:chatPending,error:chatError,lastFailed,backupEnabled,providerMode,geminiModel,preferPro,send:sendChat,stop:stopChat,clear:clearChat,setBackup,feedback:sendFeedback};
     const value={status,setStatus,request,change,open:()=>setOpen(true),answers,setAnswers,news,error,requestVersion,chat};
     return h(Session.Provider,{value},children,open&&h(KeyDialog,{close:()=>setOpen(false)}));
   }
   function KeyDialog({close}){
-    const {status,change}=useContext(Session),dialog=useRef(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+    const {status,setStatus,request,change}=useContext(Session),dialog=useRef(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
+    const current=status.settings||{model:'auto',numCtx:8192,numPredict:850,temperature:0.15,keepAlive:'0'};
+    const [model,setModel]=useState(current.model),[numCtx,setNumCtx]=useState(String(current.numCtx)),[numPredict,setNumPredict]=useState(String(current.numPredict)),[temperature,setTemperature]=useState(String(current.temperature)),[keepAlive,setKeepAlive]=useState(current.keepAlive);
+    const learning=status.learning||{enabled:true,stats:{turnsObserved:0,helpfulCount:0,correctedCount:0,intentUpdates:0,aliasCount:0,exemplarCount:0},preferences:[],aliases:[]};
     useEffect(()=>{dialog.current.showModal();},[]);
+    useEffect(()=>{
+      if(!status.settings)return;
+      setModel(status.settings.model);setNumCtx(String(status.settings.numCtx));
+      setNumPredict(String(status.settings.numPredict));setTemperature(String(status.settings.temperature));
+      setKeepAlive(status.settings.keepAlive);
+    },[status.settings?.model,status.settings?.numCtx,status.settings?.numPredict,status.settings?.temperature,status.settings?.keepAlive]);
+    const installed=new Set(status.availableModels||[]);
+    const modelOptions=status.supportedModels||['parallax-research:latest','qwen3.5:4b','qwen3.5:9b','qwen3.5:2b','qwen3.5:0.8b'];
+    const dirty=model!==current.model||Number(numCtx)!==current.numCtx||Number(numPredict)!==current.numPredict||Number(temperature)!==current.temperature||keepAlive!==current.keepAlive;
     async function refresh(){
-      setBusy(true);setError('');
-      try{await change('session');}catch(e){setError(e.message);}finally{setBusy(false);}
+      setBusy(true);setError('');setSaved('');
+      try{await change('session?refresh=1');}catch(e){setError(e.message);}finally{setBusy(false);}
+    }
+    async function saveSettings(event){
+      event.preventDefault();
+      setBusy(true);setError('');setSaved('');
+      try{
+        await change('settings',{model,numCtx:Number(numCtx),numPredict:Number(numPredict),temperature:Number(temperature),keepAlive});
+        setSaved('Local model settings updated.');
+      }catch(e){setError(e.message);}finally{setBusy(false);}
+    }
+    async function resetDefaults(){
+      setBusy(true);setError('');setSaved('');
+      try{
+        await change('settings',{reset:true});
+        setSaved('Restored default model settings.');
+      }catch(e){setError(e.message);}finally{setBusy(false);}
+    }
+    async function updateLearning(body,message){
+      setBusy(true);setError('');setSaved('');
+      try{
+        const res=await request('learning',body);
+        if(res?.learning)setStatus(s=>({...s,learning:res.learning}));
+        if(message)setSaved(message);
+      }catch(e){setError(e.message);}finally{setBusy(false);}
+    }
+    async function trainPreset(){
+      setBusy(true);setError('');setSaved('');
+      try{
+        const res=await request('learning/train',{});
+        if(res?.status)setStatus(res.status);
+        setSaved(res?.message||'Updated local research preset.');
+      }catch(e){setError(e.message);}finally{setBusy(false);}
     }
     return h('dialog',{ref:dialog,className:'key-dialog',onCancel:close,'aria-labelledby':'key-title'},
-      h('h2',{id:'key-title'},'Local AI'),
+      h('h2',{id:'key-title'},'Local AI & model settings'),
       h('p',{className:'model-status'},status.connected?'Ready · '+status.model:status.message||'Checking the model…'),
-      h('p',null,'Research runs on this computer. The model uses dated material supplied by the desk.'),
-      !status.connected&&!/low memory/.test(status.message)&&h('p',null,'Install or start Ollama and load the Parallax model. The research data and fund filters are available while the model is offline.'),
-      !status.connected&&external('Local AI setup','https://github.com/ujvamsi23-create/market-sentanalyst/blob/main/tools/OPERATIONS.md#local-ai'),
-      notice(error),h('div',{className:'tools'},!status.connected&&button('Check model',refresh,'pill',{disabled:busy}),button('Close',close,'ghost')));
+      h('p',null,'Research runs locally on this computer using dated material supplied by the desk.'),
+      h('form',{className:'model-settings-form',onSubmit:saveSettings},
+        h('label',null,'Preferred local model',
+          h('select',{value:model,onChange:e=>setModel(e.target.value),disabled:busy},
+            h('option',{value:'auto'},'Auto (recommended priority)'),
+            modelOptions.map(tag=>{
+              const ok=installed.has(tag)||(tag==='parallax-research:latest'&&installed.has('parallax-research'));
+              return h('option',{key:tag,value:tag},tag+(ok?' (installed)':' (not installed)'));
+            }))),
+        h('div',{className:'model-settings-grid'},
+          h('label',null,'Context window',
+            h('select',{value:numCtx,onChange:e=>setNumCtx(e.target.value),disabled:busy},
+              h('option',{value:'4096'},'4,096 tokens (compact)'),
+              h('option',{value:'8192'},'8,192 tokens (balanced)'),
+              h('option',{value:'16384'},'16,384 tokens (extended)'))),
+          h('label',null,'Response length',
+            h('select',{value:numPredict,onChange:e=>setNumPredict(e.target.value),disabled:busy},
+              h('option',{value:'450'},'450 tokens (concise)'),
+              h('option',{value:'850'},'850 tokens (balanced)'),
+              h('option',{value:'1400'},'1,400 tokens (detailed)'))),
+          h('label',null,'Temperature',
+            h('select',{value:temperature,onChange:e=>setTemperature(e.target.value),disabled:busy},
+              h('option',{value:'0.15'},'0.15 (strict / factual)'),
+              h('option',{value:'0.3'},'0.30 (balanced)'),
+              h('option',{value:'0.5'},'0.50 (explanatory)'))),
+          h('label',null,'Keep model loaded',
+            h('select',{value:keepAlive,onChange:e=>setKeepAlive(e.target.value),disabled:busy},
+              h('option',{value:'0'},'Off (default)'),
+              h('option',{value:'90s'},'90 seconds'),
+              h('option',{value:'5m'},'5 minutes'),
+              h('option',{value:'15m'},'15 minutes')))),
+        h('details',{className:'learning-panel'},
+          h('summary',null,'Self-learning from chat · '+(learning.stats?.turnsObserved||0)+' turns'),
+          h('label',{className:'check'},
+            h('input',{type:'checkbox',checked:learning.enabled!==false,disabled:busy,onChange:e=>updateLearning({enabled:e.target.checked},e.target.checked?'Self-learning enabled.':'Self-learning paused.')}),
+            'Learn style preferences, aliases and intent weights from chat'),
+          h('p',{className:'muted'},'Your account’s preferences and chat examples stay on this computer. The shared preset uses only examples bundled with the desk.'),
+          h('p',{className:'muted'},'Observed: '+(learning.stats?.turnsObserved||0)+' · Helpful: '+(learning.stats?.helpfulCount||0)+' · Corrections: '+(learning.stats?.correctedCount||0)+' · Aliases: '+(learning.stats?.aliasCount||0)),
+          learning.preferences?.length>0&&h('p',{className:'muted'},'Learned preferences: '+learning.preferences.join(' · ')),
+          h('div',{className:'tools'},
+            button('Update local preset',trainPreset,'ghost',{disabled:busy}),
+            button('Reset learned data',()=>updateLearning({reset:true},'Cleared learned chat data.'),'ghost',{disabled:busy}))),
+        notice(error||saved),
+        h('div',{className:'tools'},
+          h('button',{type:'submit',className:'btn',disabled:busy||!dirty},busy?'Saving…':'Save settings'),
+          button('Reset defaults',resetDefaults,'ghost',{disabled:busy}),
+          button('Check model',refresh,'ghost',{disabled:busy}),
+          button('Close',close,'ghost'))),
+      !status.connected&&!/low memory/i.test(status.message)&&h('p',null,'Install or start Ollama and load the Parallax model. The research data and fund filters remain available while offline.'),
+      !status.connected&&external('Local AI setup','https://github.com/ujvamsi23-create/market-sentanalyst/blob/main/tools/OPERATIONS.md#local-ai'));
   }
   function RailBrief({onOpen}){
     const {status,open}=useContext(Session),report=status.edition;
@@ -142,15 +260,15 @@ const Research=(()=>{
       report.blocks.map(block),h(Suggestions,{items:report.suggestions}));
   }
   function Suggestions({items=[]}){return items.map((html,i)=>h('iframe',{key:i,title:'Google Search suggestions',className:'google-suggestions',sandbox:'allow-popups allow-popups-to-escape-sandbox',referrerPolicy:'no-referrer',srcDoc:'<meta http-equiv="Content-Security-Policy" content="default-src '+ "'none'; style-src 'unsafe-inline'; img-src data:" +'">'+html}));}
-  function ChartReview({symbol,period,anchors,through}){
+  function ChartReview({symbol,market,period,anchors,through}){
     const ctx=useContext(Session),[busy,setBusy]=useState(false),[error,setError]=useState('');
-    const id=['chart',symbol,period,through,...anchors].join('/');
+    const id=['chart',market,symbol,period,through,...anchors].join('/');
     async function review(){
       if(!ctx.status.connected){ctx.open();return;}
       setBusy(true);setError('');
       const version=ctx.requestVersion.current;
       try{
-        const report=await ctx.request('chart',{symbol,period,anchors,through});
+        const report=await ctx.request('chart',{symbol,market,period,anchors,through});
         if(version===ctx.requestVersion.current)ctx.setAnswers(old=>({...old,[id]:report}));
       }catch(err){setError(err.message);}
       finally{setBusy(false);}
@@ -169,27 +287,47 @@ const Research=(()=>{
     return h('div',{className:'ask-panel'},button(busy?'Researching sources…':'Research '+symbol+' with Local AI',ask,'ghost',{disabled:busy}),notice(error),h(Answer,{report:ctx.answers[id]}));
   }
   function Indices(){
-    const v=useResource('/api/research/indices',300000),[selected,choose]=useState('');
+    const [selected,choose]=useState('NIFTY');
+    const catalog=useResource('/api/indices/catalog',600000);
+    const isDefault=selected==='NIFTY'||selected==='BANKNIFTY';
+    const path=isDefault?'/api/research/indices':'/api/research/indices?symbols='+encodeURIComponent(selected);
+    const v=useResource(path,300000);
     if(!v.data)return h(Pending,{value:v,label:'index observations'});
     const rows=v.data.indices,row=rows.find(r=>r.symbol===selected)||rows[0];
     if(!row)return h('p',{className:'muted'},'No index series available.');
+    const quick=['NIFTY','BANKNIFTY','SENSEX','NIFTYIT','NIFTYMID','FINNIFTY','SP500','NASDAQ'];
+    const allItems=catalog.data?.items||[{symbol:'NIFTY',name:'NIFTY 50',region:'India'},{symbol:'BANKNIFTY',name:'NIFTY Bank',region:'India'}];
     return h('div',{className:'index-workspace'},
-      h('div',{className:'tools',role:'group','aria-label':'Choose an index'},rows.map(r=>button(
-        h(React.Fragment,null,r.name,' · ',num(r.price),' ',h('span',{className:r.changePct<0?'negative':'positive'},(r.changePct>0?'+':'')+num(r.changePct)+'%')),
-        ()=>choose(r.symbol),'pill',{key:r.symbol,'aria-pressed':row.symbol===r.symbol}))),
-      h(DeskCharts.PriceHistory,{rows:row.history,key:row.symbol,indexName:row.name}),
+      h('div',{className:'tools',role:'group','aria-label':'Choose stock market index'},
+        quick.map(sym=>{
+          const meta=allItems.find(x=>x.symbol===sym);
+          if(!meta&&!rows.some(r=>r.symbol===sym))return null;
+          return button(meta?.name||sym,()=>choose(sym),'pill',{key:sym,'aria-pressed':row.symbol===sym});
+        }),
+        h('label',{className:'index-select-label'},'All indices ',
+          h('select',{value:row.symbol,onChange:e=>choose(e.target.value),'aria-label':'Select any Indian or global stock index'},
+            allItems.map(it=>h('option',{key:it.symbol,value:it.symbol},it.region+': '+it.name))))),
+      h(DeskCharts.PriceHistory,{rows:row.history,key:row.symbol,indexName:(row.synthetic?'Simulation · ':'')+row.name,currency:row.currency==='USD'?'$':row.currency==='GBP'?'£':row.currency==='JPY'?'¥':'₹'}),
       h('small',{className:'muted'},row.delivery,' · ',external(row.source,row.url)),
       h('div',{className:'source-links'},external('TradingView',row.tradingViewUrl),external('Google Finance',row.googleFinanceUrl),tradingViewSignIn()));
   }
   function Morning(){
     const ctx=useContext(Session),s=ctx.status;
     const [filter,setFilter]=useState(''),[busy,B]=useState(false),[err,E]=useState(''),[preview,P]=useState(null);
-    const indices=useResource('/api/research/indices',300000),opening=useResource('/api/research/opening',60000);
+    const [briefAi,setBriefAi]=useState(null),[briefBusy,setBriefBusy]=useState(false);
+    const [benchPair,setBenchPair]=useState(['NIFTY','BANKNIFTY']);
+    const isDefaultPair=benchPair[0]==='NIFTY'&&benchPair[1]==='BANKNIFTY';
+    const indicesPath=isDefaultPair?'/api/research/indices':'/api/research/indices?symbols='+encodeURIComponent(benchPair.join(','));
+    const indices=useResource(indicesPath,300000),catalogRes=useResource('/api/indices/catalog',600000);
+    const opening=useResource('/api/research/opening',60000);
     const archive=useResource('/api/research/editions',300000),[archiveDay,setArchiveDay]=useState('');
+    const morningBrief=useResource('/api/research/morning-brief',120000);
+    const agents=useResource('/api/agents/status',60000);
     const past=(archive.data||[]).filter(entry=>entry.day!==s.day);
     const saved=past.find(entry=>entry.day===archiveDay)||past[0];
     const d=opening.data,report=s.edition||(s.connected&&preview?.day===s.day&&preview.version===ctx.requestVersion.current?preview.report:null);
     const selected=d?.sections.find(g=>g.label===filter),isWaiting=s.retryAt>Date.now();
+    const mb=briefAi||morningBrief.data,plan=mb?.plan,nse=mb?.nse;
     async function run(){
       const id=ctx.requestVersion.current;
       B(true);E('');
@@ -198,11 +336,70 @@ const Research=(()=>{
         if(id===ctx.requestVersion.current){ctx.setStatus(res);P(res.preview?{report:res.preview,day:res.day,version:id}:null);}
       }catch(e){E(e.message);}finally{B(false);}
     }
+    async function refreshJarvisBrief(){
+      setBriefBusy(true);E('');
+      try{
+        const res=await fetch('/api/research/morning-brief?refresh=1&ai=1',{headers:{'X-Desk-User':s.username||''}});
+        if(res.ok)setBriefAi(await res.json());
+      }catch(e){E(e.message);}finally{setBriefBusy(false);}
+    }
     const summary=s.edition?'AI edition ready':s.busy||busy?'Research in progress':isWaiting?'Source digest · retry scheduled':s.connected?'Local AI scheduled':'Source digest';
+    const ag=agents.data;
     return h('div',{className:'wire'},
-      h('div',{className:'edition-track','aria-label':'Daily edition schedule'},h('b',null,h('i',null),summary),
-        h('span',null,h('b',null,'08:00'),' Sources',d?.collectedAt?' ✓':''),h('span',null,h('b',null,'08:30'),' Edition',s.edition?' ✓':''),h('small',null,'IST · '+new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'}))),
-      h('div',{className:'wire-overview'},h(Wire.Benchmarks,{resource:indices}),h(Wire.Coverage,{data:d,active:selected?.label,choose:setFilter})),
+      h('div',{className:'edition-track jarvis-track','aria-label':'Daily edition schedule'},
+        h('b',null,h('i',{className:'jarvis-orb'}),summary),
+        h('span',null,h('b',null,'08:00'),' Sources',d?.collectedAt?' ✓':''),
+        h('span',null,h('b',null,'08:30'),' Edition',s.edition?' ✓':''),
+        ag&&h('span',{className:'agent-pill'},'Agents: ',h('b',null,ag.status==='nominal'?'Autonomous Ready':'Advisory')),
+        h('small',null,'IST · '+new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'}))),
+      plan&&h('section',{className:'card jarvis-command-card','aria-label':'08:30 AM Jarvis Market Command Brief'},
+        h('header',{className:'jarvis-hero-head'},
+          h('div',null,
+            h('small',{className:'kicker'},'JARVIS AUTONOMOUS MORNING COMMAND BRIEF · 08:30 IST'),
+            h('h2',null,'Market outlook · ',h('span',{className:'jarvis-regime'},plan.regime))),
+          h('div',{className:'tools'},
+            button(briefBusy?'Synthesizing…':'Refresh local analysis',refreshJarvisBrief,'btn',{disabled:briefBusy}),
+            button(s.connected?'Local AI Connected':'Connect Local AI',ctx.open,'pill'))),
+        nse&&h('p',{className:'muted'},(nse.source==='nse-live'?'NSE data':nse.source==='nse-cached'?'Cached NSE data':'Local market sample')+' · Checked '+at(nse.checkedAt)),
+        nse&&h('div',{className:'nse-telemetry-strip'},
+          h('div',{className:'nse-chip'},h('small',null,'India VIX'),h('strong',null,nse.indiaVix?nse.indiaVix.last+' ('+(nse.indiaVix.changePct>=0?'+':'')+nse.indiaVix.changePct+'%)':'Offline / Pending')),
+          h('div',{className:'nse-chip'},h('small',null,'NIFTY Bias & S/R'),h('strong',null,plan.niftyBias+' · ₹'+(plan.niftyLevels?.support?Math.round(plan.niftyLevels.support):'—')+' / ₹'+(plan.niftyLevels?.resistance?Math.round(plan.niftyLevels.resistance):'—'))),
+          h('div',{className:'nse-chip'},h('small',null,'Market Breadth'),h('strong',null,(nse.nifty?.advances??nse.localBreadth?.sampleAdvances??'—')+' Adv / '+(nse.nifty?.declines??nse.localBreadth?.sampleDeclines??'—')+' Dec')),
+          h('div',{className:'nse-chip'},h('small',null,'FII / DII Flow'),h('strong',null,nse.fiiDii?.fii?'FII '+(nse.fiiDii.fii.netCr>=0?'+':'')+Math.round(nse.fiiDii.fii.netCr)+' Cr':'NSE Live / Pending')),
+          nse.indexOptions?.NIFTY&&h('div',{className:'nse-chip'},h('small',null,'NIFTY OI Walls / PCR'),h('strong',null,(nse.indexOptions.NIFTY.putWall||'—')+'–'+(nse.indexOptions.NIFTY.callWall||'—')+' · PCR '+(nse.indexOptions.NIFTY.pcr?.toFixed(2)||'—')))),
+        nse?.sectors?.length>0&&h('div',{className:'nse-sectors-row'},
+          h('span',{className:'muted'},'NSE Sectors:'),
+          nse.sectors.slice(0,5).map(sec=>h('span',{key:sec.name,className:'sector-tag','data-dir':sec.changePct>=0?'up':'down'},sec.name+' '+(sec.changePct>=0?'+':'')+sec.changePct.toFixed(2)+'%'))),
+        plan.usPulse?.spx&&h('div',{className:'nse-sectors-row'},
+          h('span',{className:'muted'},'US Overnight:'),
+          h('span',{className:'sector-tag','data-dir':plan.usPulse.spx.changePct>=0?'up':'down'},'S&P 500 '+plan.usPulse.spx.price+' ('+(plan.usPulse.spx.changePct>=0?'+':'')+plan.usPulse.spx.changePct+'%)'),
+          plan.usPulse.ndx&&h('span',{className:'sector-tag','data-dir':plan.usPulse.ndx.changePct>=0?'up':'down'},'NASDAQ '+plan.usPulse.ndx.price+' ('+(plan.usPulse.ndx.changePct>=0?'+':'')+plan.usPulse.ndx.changePct+'%)'),
+          plan.usPulse.usVix&&h('span',{className:'jarvis-badge'},'US VIX '+plan.usPulse.usVix),
+          plan.usPulse.usdInr&&h('span',{className:'jarvis-badge'},'USD/INR ₹'+plan.usPulse.usdInr)),
+        h('div',{className:'jarvis-action-grid'},
+          (plan.actions||[]).map(act=>h('article',{key:act.id,className:'jarvis-action-card'},
+            h('strong',null,act.title),h('p',null,act.detail)))),
+        plan.aiSynthesis?.blocks?.length>0&&h('div',{className:'jarvis-synthesis'},
+          h('small',{className:'kicker'},'LOCAL AI TACTICAL SYNTHESIS · '+(plan.aiSynthesis.model||'Parallax')),
+          plan.aiSynthesis.blocks.map((b,i)=>h('p',{key:i},h('strong',null,b.heading+': '),b.text)))),
+      h('div',{className:'wire-overview'},h(Wire.Benchmarks,{
+        resource:indices,
+        kicker:(benchPair[0].startsWith('SP')||benchPair[0]==='NASDAQ'||benchPair[0]==='DOW'||benchPair[0]==='RUT')?'GLOBAL & INDIA / DAILY CLOSES':'INDIA DEFAULT / DAILY CLOSES',
+        picker:{
+          catalog:catalogRes.data?.items||[],
+          primary:benchPair[0],
+          secondary:benchPair[1],
+          presets:[
+            {label:'NIFTY & Bank (Default)',pair:['NIFTY','BANKNIFTY']},
+            {label:'SENSEX & NIFTY',pair:['SENSEX','NIFTY']},
+            {label:'NIFTY IT vs NIFTY',pair:['NIFTYIT','NIFTY']},
+            {label:'Midcap vs NIFTY',pair:['NIFTYMID','NIFTY']},
+            {label:'NIFTY vs S&P 500',pair:['NIFTY','SP500']},
+            {label:'S&P 500 vs NASDAQ',pair:['SP500','NASDAQ']}
+          ],
+          onSelect:(a,b)=>{if(a&&b&&a!==b)setBenchPair([a,b]);}
+        }
+      }),h(Wire.Coverage,{data:d,active:selected?.label,choose:setFilter})),
       h(Wire.Brief,{report,data:d,onConnect:ctx.open,connected:s.connected}),
       report&&h('details',{className:'wire-detail'},h('summary',null,'Full Local AI analysis and citations'),h(Answer,{report:{...report,suggestions:[]}})),
       report?.suggestions?.length>0&&h(Suggestions,{items:report.suggestions}),
@@ -385,7 +582,12 @@ const Research=(()=>{
           h('label',null,'Filter by AMC, scheme or AMFI code',h('input',{type:'search',value:query,onChange:e=>{setQuery(e.target.value);setLimit(40);},placeholder:'e.g. Invesco or 120403'})),
           h('label',null,'Coverage',h('select',{value:coverageMode,disabled:starter,onChange:e=>{setCoverage(e.target.value);setLimit(40);}},
             h('option',{value:'ranked'},'Ranked plans'),h('option',{value:'all'},'All plans'),h('option',{value:'unverified'},'Unverified plans'))),
-          button('Clear filters',()=>resetScreen(FundFilter.ALL),'pill')),
+          button('Clear filters',()=>resetScreen(FundFilter.ALL),'pill'),
+          visible.length>0&&button('Export CSV',()=>{
+            const head=['rank','amfi_code','scheme','amc','category','return_3y_pct','peer_avg_pct','excess_pp','aum_cr','ter_pct','alpha_pct','sortino','nav_date','status'];
+            const out=visible.map(r=>[r.rank??'',r.code,r.name,r.amc,r.category,r.metrics.return3y??r.preview?.return3y??'',r.categoryReturn??'',excess(r)??'',r.metrics.aum??r.preview?.aum??'',r.metrics.ter??'',r.metrics.alpha??'',r.metrics.sortino??'',r.navDate||r.preview?.navDate||'',r.status]);
+            exportCsv('parallax-funds.csv',head,out);
+          },'pill')),
         h(FundFilter.Filters,{filters,houses,onChange:filter})),
         h(FundFilter.Comparison,{selected,selectCode,remove,index,reason:rankingReason,inspect,format:metric}),
         h('div',{className:'breakout-counts'},stat(active.length===1?'Plans in category':'Plans across categories',total),
@@ -496,14 +698,25 @@ const Research=(()=>{
       status.patternError&&h('small',{className:'muted'},status.patternError),
       status.patternReport&&h('details',null,h('summary',null,'Local AI breakout review and sources'),h(Answer,{report:status.patternReport})));
   }
-  function Shortlist({inspect}){
+  function Shortlist({inspect,onOpenOptions}){
     const v=useResource('/api/research/shortlist',60000),d=v.data;
     if(!d)return card('Large-cap swing shortlist',h(Pending,{value:v,label:'large-cap quality and swing screens'}));
     return card('Large-cap swing shortlist',
       h('small',{className:'kicker'},d.fresh?'Verified NSE close · '+d.priceSession:'Checking the latest NSE close'),
       h('p',null,d.universe+' large caps · '+d.fundamentalsPassed+' passed fundamentals · '+d.assessed+' assessed for trend · '+d.eligible+' qualified.'),
       h('p',null,d.coverageNote),
-      d.items.length?table(['Rank','Company','Close ₹','20-session move','RSI','Setup'],d.items.map((r,i)=>[i+1,button(r.symbol,()=>inspect(r.symbol),'pill'),num(r.price),num(r.return20d)+'%',num(r.rsi),r.reason])):
+      d.items.length?table(['Rank','Company','Close ₹','20D Move','RSI','Actionable Setup'],d.items.map((r,i)=>[
+        i+1,
+        h('div',{className:'shortlist-actions'},
+          button(r.symbol,()=>inspect(r.symbol),'pill'),
+          onOpenOptions&&button('Options ↗',()=>onOpenOptions(r.symbol),'ghost',{title:'Build 2%/mo strategy for '+r.symbol})),
+        num(r.price),num(r.return20d)+'%',num(r.rsi),
+        h('div',{className:'shortlist-setup'},
+          h('div',{className:'setup-tags'},
+            r.setupType&&h('span',{className:'jarvis-badge'},r.setupType),
+            r.optionsIdea&&h('span',{className:'jarvis-badge','data-tone':'good'},r.optionsIdea),
+            r.stopLoss!=null&&h('span',{className:'muted'},'Stop ₹'+num(r.stopLoss)+' · Tgt ₹'+num(r.targetPrice))),
+          h('span',null,r.reason))])):
         d.fresh&&d.assessed>0?notice('No company with complete evidence cleared every swing rule.'):null,
       h('details',null,h('summary',null,'Coverage, evidence and selection rules'),
         h('p',null,'Expected session '+(d.expectedSession||'awaiting calendar')+' · Latest published close '+(d.priceSession||'awaiting archive')+
@@ -513,8 +726,9 @@ const Research=(()=>{
         h('div',{className:'tools'},external('AMFI classification',d.source),external('NSE trading calendar',d.calendarSource),external('NSE daily close',d.archiveSource))),
       h('div',{className:'tools'},button('Refresh shortlist',v.retry,'pill'),d.refreshing&&h('small',null,'Updating source coverage in the background.')),notice(v.error));
   }
-  function OptionsResearch(){
-    const [symbol,setSymbol]=useState('TCS'),[query,setQuery]=useState('TCS');
+  function OptionsResearch({initialSymbol}){
+    const [symbol,setSymbol]=useState(initialSymbol||'TCS'),[query,setQuery]=useState(initialSymbol||'TCS');
+    useEffect(()=>{if(initialSymbol){setSymbol(initialSymbol);setQuery(initialSymbol);}},[initialSymbol]);
     return card('Contract research',h(InstrumentPicker,{label:'Underlying NSE symbol',value:query,onChange:setQuery,onPick:r=>{setQuery(r.code);setSymbol(r.code);}}),external('Open underlying on TradingView',linkTV(symbol)),external('Google Finance',linkGF(symbol)),tradingViewSignIn(),h(Ask,{key:symbol,topic:'options',symbol}));
   }
   return {useSession:()=>useContext(Session),Provider,RailBrief,Morning,Profile,Shortlist,Patterns,Indices,OptionsResearch,FundComparison,PassiveFunds,ChartReview,Answer};

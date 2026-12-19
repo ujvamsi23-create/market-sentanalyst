@@ -50,10 +50,14 @@ test('Managed update waits for proof of idle, ignores other gateways, and cancel
 test('Local inference smoke detects the native runner failure after model installation',async()=>{
   await assert.rejects(smoke('parallax-research',{request:async()=>({ok:false,json:async()=>({error:'runner process has terminated'})})}),/runner process has terminated/);
   await assert.rejects(smoke('parallax-research',{request:async()=>({ok:true,json:async()=>({done:true,message:{content:''}})})}),/generated text/);
-  await smoke('parallax-research',{request:async(url,options)=>{
+  await smoke('parallax-research:latest',{request:async(url,options)=>{
     assert.equal(url,'http://127.0.0.1:11434/api/chat');
-    assert.equal(JSON.parse(options.body).model,'parallax-research');
+    assert.equal(JSON.parse(options.body).model,'parallax-research:latest');
     assert.ok(options.signal);
+    return {ok:true,json:async()=>({done:true,message:{content:'OK'}})};
+  }});
+  await smoke('qwen3.5:9b',{request:async(url,options)=>{
+    assert.equal(JSON.parse(options.body).model,'qwen3.5:9b');
     return {ok:true,json:async()=>({done:true,message:{content:'OK'}})};
   }});
 });
@@ -119,4 +123,19 @@ test('Recovery detects recorded active turns and intervening session writes', t 
   const terminal = sessionState(file);
   assert.equal(terminal.marker, 'task_complete');
   assert.notEqual(terminal.stamp, active.stamp);
+});
+
+test('Self-training builds a Modelfile with bundled examples only, excluding private chat', async t => {
+  const {runSelfTrain} = require('./self-train.cjs');
+  const {createLearner} = require('../market-desk/chat-learner.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-self-train-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const learner = createLearner({root: dir});
+  learner.feedback({user: 'alice', question: 'Check INFY', answer: 'INFY closed at ₹1,520.', rating: 'helpful'});
+  const result = await runSelfTrain({privateDir: dir, applyOllama: false});
+  assert.equal(result.ok, true);
+  assert.equal(result.exemplarsUsed, require('./self-train.cjs').domainExamples.length);
+  const text = fs.readFileSync(result.modelfilePath, 'utf8');
+  assert.match(text, /FROM qwen3\.5:4b/);
+  assert.doesNotMatch(text, /Check INFY/);
 });

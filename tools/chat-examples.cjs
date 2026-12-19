@@ -12,7 +12,9 @@ const data = {
       "What moved Indian equities today?", "What are the top business headlines right now?",
       "Recap the latest corporate headlines for Tata Steel", "Any headlines for the pharma sector?",
       "Which announcements moved stocks this week?", "Any breaking news on Infosys?",
-      "What's the latest update from the RBI meeting?", "Show the latest headlines for Indian shares"
+      "What's the latest update from the RBI meeting?", "Show the latest headlines for Indian shares",
+      "Any fresh news on ICICI Bank?", "Any recent updates or headlines for Axis Bank?",
+      "What are the latest NSE filings for Reliance?", "Fresh market updates from Dalal Street"
     ],
     test: [
       "What is making news on Dalal Street?", "Any fresh headlines for HDFC Bank?",
@@ -30,7 +32,10 @@ const data = {
       "Where did LT finish trading today?", "Show the stock price for WIPRO",
       "How much did Asian Paints move in the last session?",
       "Pull a quote for Power Grid", "What is INDUSINDBK trading at?", "Find the NSE quote for JSWSTEEL", "Give me the dated close for ONGC",
-      "Is the quote for AXISBANK stale?", "How many rupees is one SBIN share trading at?"
+      "Is the quote for AXISBANK stale?", "How many rupees is one SBIN share trading at?",
+      "What is TCS trading at right now?", "Show me the quote for Reliance",
+      "Get the live quote for SBIN", "Check the current price of ITC",
+      "Check Tata Steel share price", "Check INFY quote now"
     ],
     test: [
       "Pull up the last traded price for NTPC", "What is HDFCBANK trading at right now?",
@@ -48,11 +53,15 @@ const data = {
       "Has MARUTI broken support?", "Compare the moving averages for AXISBANK",
       "Is SBIN oversold according to the RSI?", "Show the latest RSI reading for MARUTI",
       "Give a technical trend analysis of Indian Oil", "Mark the support levels on the ONGC chart",
-      "Read the chart for Tata Power", "How strong is the current price momentum in WIPRO?"
+      "Read the chart for Tata Power", "How strong is the current price momentum in WIPRO?",
+      "Show the linear regression R2 and trend channel for TCS", "What does the MACD histogram signal for INFY?",
+      "Identify swing support and resistance clusters for HDFC Bank", "Plot a trendline across recent RELIANCE closes",
+      "Did ICICI Bank break above resistance on volume?", "Is NIFTY trading above its regression midline?"
     ],
     test: [
       "Does HCLTECH look oversold on RSI?", "Find price support levels for Coal India",
-      "Show the moving average crossover for BEL", "What's the technical trend for Bajaj Auto?"
+      "Show the moving average crossover for BEL", "What's the technical trend for Bajaj Auto?",
+      "Show MACD crossover and linear regression slope for SBIN"
     ]
   },
   fundamental: {
@@ -65,7 +74,9 @@ const data = {
       "What is the market cap and book value of MARUTI?", "Give me ROCE and ROE for LT",
       "Assess Hindalco using its earnings, leverage and valuation", "Show annual financial results for WIPRO",
       "What is TCS's return on equity?",
-      "Review the valuation ratios for IOC", "Give the earnings valuation of Bharat Petroleum", "Is HDFC Bank expensive based on price to book?"
+      "Review the valuation ratios for IOC", "Give the earnings valuation of Bharat Petroleum", "Is HDFC Bank expensive based on price to book?",
+      "Show valuation ratios for Sun Pharma", "What are TCS's valuation multiples?",
+      "Check operating margins and profit growth for Coal India", "What is the P/E and P/B ratio of ONGC?"
     ],
     test: [
       "Pull the annual revenue and net profit of BEL", "What are Oil India's valuation ratios?",
@@ -85,11 +96,14 @@ const data = {
       "What do Nifty and Sensex mean?", "What is a mutual fund and how does it work?",
       "Define intraday trading in simple terms", "What is meant by a futures contract?",
       "Explain how passive funds copy their benchmark",
-      "What is a SIP and how does it work?", "What is SIP investing?", "Explain how CAGR differs from simple returns", "Explain why index trackers can deviate from a benchmark"
+      "What is a SIP and how does it work?", "What is SIP investing?", "Explain how CAGR differs from simple returns", "Explain why index trackers can deviate from a benchmark",
+      "How does an iron condor target 2 percent monthly income?", "Explain how a bull put spread works for income setups",
+      "When should I adjust or roll a bear call spread?", "What is probability of profit POP and how are OI walls used?"
     ],
     test: [
       "Explain the difference between enterprise value and market capitalization", "How does a trailing stop work?",
-      "What does open interest mean in options?", "Explain how an index fund tracks a benchmark"
+      "What does open interest mean in options?", "Explain how an index fund tracks a benchmark",
+      "How do covered calls and collars protect equity downside?"
     ]
   },
   math: {
@@ -124,7 +138,8 @@ const data = {
       "Show RBI repo rate and the India 10-year bond yield", "How could a Fed rate cut affect India?",
       "Are FIIs selling Indian equities as rates rise?", "What's the data on India's GDP growth and fiscal deficit?",
       "Is the rupee strengthening against the dollar?", "How does an increase in inflation affect equities?",
-      "Discuss the macro outlook and interest rates", "What is the RBI policy rate now?"
+      "Discuss the macro outlook and interest rates", "What is the RBI policy rate now?",
+      "Are FII and DII cash flows net positive this week?", "How does institutional buying support Indian equities?"
     ],
     test: [
       "How do falling yields affect the Indian bond market?", "Give me the rupee-dollar exchange rate and oil outlook",
@@ -158,11 +173,14 @@ const data = {
       "Check the Nifty Next 50 index level", "Show the quote for Nifty 50",
       "Give me the current levels of all major Indian indices", "How many points did the Nifty gain today?",
       "What is today's Bank Nifty value?",
-      "Where is the Sensex as of the last session?", "Where is the Bank Nifty right now?", "Which NSE sector index is leading today?"
+      "Where is the Sensex as of the last session?", "Where is the Bank Nifty right now?", "Which NSE sector index is leading today?",
+      "Show NIFTY Put Call Ratio PCR and Max Pain OI walls", "Compare Bank Nifty relative spread against Nifty 50",
+      "What is today's India VIX volatility regime and ATM IV?"
     ],
     test: [
       "Where is Sensex at right now?", "Show the closing level for Nifty Pharma",
-      "How many points is Nifty Bank down?", "Check the Indian volatility index level"
+      "How many points is Nifty Bank down?", "What is India's volatility index level?",
+      "Where are NIFTY Call and Put OI walls and PCR today?"
     ]
   }
 };

@@ -62,9 +62,21 @@ test('Gateway, separate workers, persistent accounts, isolation, revocation and 
  const a=await request('/api/register',cred);assert.equal(a.status,200);assert.match(a.cookie,/HttpOnly/);assert.match(a.cookie,/SameSite=Strict/);assert.match(a.cookie,/Max-Age=/);
  const aCookie=a.cookie.split(';')[0];assert.equal(a.body.previousLogin,null);assert.equal(a.body.token,undefined);
  assert.equal((await request('/api/ai/chat',{question:'2+2'},aCookie,{'X-Desk-User':'bob'})).status,409);
+ const aiSession=await request('/api/ai/session',null,aCookie,{'X-Desk-User':'alice'});
+ assert.equal(aiSession.status,200);assert.equal(aiSession.body.settings.numCtx,8192);assert.ok(aiSession.body.geminiModels.includes('gemini-4-hydrogen'));
+ assert.equal((await request('/api/ai/settings',{numCtx:512},aCookie,{'X-Desk-User':'alice'})).status,400);
+ const aiSaved=await request('/api/ai/settings',{numCtx:4096,temperature:0.3,keepAlive:'15m'},aCookie,{'X-Desk-User':'alice'});
+ assert.equal(aiSaved.status,200);assert.equal(aiSaved.body.settings.numCtx,4096);assert.equal(aiSaved.body.settings.temperature,0.3);
+ assert.equal((await request('/api/ai/settings',{reset:true},aCookie,{'X-Desk-User':'alice'})).body.settings.numCtx,8192);
  const calc=await request('/api/ai/chat',{question:'2+2'},aCookie,{'X-Desk-User':'alice'});
- assert.equal(calc.status,200);assert.equal(calc.body.model,'Local calculator');
+ assert.equal(calc.status,200);assert.equal(calc.body.model,'Local calculator');assert.ok(calc.body.turnId);
+ const fb=await request('/api/ai/chat/feedback',{user:'bob',turnId:calc.body.turnId,rating:'helpful'},aCookie,{'X-Desk-User':'alice'});
+ assert.equal(fb.status,200);assert.equal(fb.body.learning.stats.helpfulCount,1);
  const b=await request('/api/register',{...cred,username:'bob'});assert.equal(b.status,200);const bCookie=b.cookie.split(';')[0];
+ const bSession=await request('/api/ai/session',null,bCookie,{'X-Desk-User':'bob'});
+ assert.equal(bSession.body.learning.stats.turnsObserved,0);
+ assert.equal(bSession.body.learning.stats.helpfulCount,0);
+ assert.equal((await request('/api/ai/learning',{reset:true},aCookie,{'X-Desk-User':'alice'})).body.learning.stats.turnsObserved,0);
  assert.equal((await request('/api/book/save',{kind:'Journal',symbol:'TCS',note:'test-only thesis',owner:'bob'},aCookie)).body.entries[0].symbol,'TCS');
  const saved=await request('/api/book/save',{kind:'Watchlist',symbol:'INFY',note:'Offline watchlist',instrument:'stock'},aCookie);
  assert.equal(saved.body.entries[0].instrument,'stock');
@@ -158,4 +170,38 @@ test('Portfolio valuation preserves observation dates, optional cost basis and p
  const report=decisionBrief([{symbol:'TCS',kind:'stock',holding:true,position,news:[],macroEvidence:[]}],'2026-12-14');
  assert.match(report.prompt,/"pnlPct":25/);
  assert.doesNotMatch(report.prompt,/"quantity"|"unitCost"|"cost":300/);
+
+ const {summarizePortfolio}=require('../decision-desk.cjs');
+ const summary=summarizePortfolio([
+  {symbol:'TCS',kind:'stock',currency:'INR',holding:true,exposure:'IT services',position:{value:10000,cost:8000}},
+  {symbol:'NVDA',kind:'us',currency:'USD',holding:true,exposure:'Semiconductors',position:{value:200,cost:100}},
+  {symbol:'INFY',kind:'stock',currency:'INR',holding:false,exposure:'IT services',position:null}
+ ],85);
+ assert.equal(summarizePortfolio([{kind:'us',holding:true,position:{value:200}}]).combinedInr,null);
+ assert.equal(summary.holdingsCount,2);
+ assert.equal(summary.valuedCount,2);
+ assert.equal(summary.inr.value,10000);
+ assert.equal(summary.usd.value,200);
+ assert.equal(summary.combinedInr.value,27000);
+ assert.equal(summary.combinedInr.cost,16500);
+ assert.equal(summary.combinedInr.pnl,10500);
+ assert.equal(summary.allocation[0].name,'Semiconductors');
+});
+
+test('Notebook Watchlist deduplicates by (instrument, symbol) across NSE and US',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desk-nb-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:150}));
+ const prev={DESK_PRIVATE:process.env.DESK_PRIVATE,DESK_DB:process.env.DESK_DB,DESK_NOTE_KEY:process.env.DESK_NOTE_KEY};
+ process.env.DESK_PRIVATE=dir;process.env.DESK_DB='sqlite';process.env.DESK_NOTE_KEY=crypto.randomBytes(32).toString('hex');
+ t.after(()=>{for(const [k,v] of Object.entries(prev))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ const {notebook}=require('../services.cjs');
+ const nb=await notebook();
+ try{
+  await nb('save',{owner:'alice',kind:'Watchlist',symbol:'V',instrument:'stock',note:'NSE V'});
+  await nb('save',{owner:'alice',kind:'Watchlist',symbol:'V',instrument:'us',note:'Visa US'});
+  const book=await nb('save',{owner:'alice',kind:'Watchlist',symbol:'V',instrument:'us',note:'Duplicate US'});
+  assert.equal(book.entries.length,2);
+ }finally{
+  nb.close();
+ }
 });

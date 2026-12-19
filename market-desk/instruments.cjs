@@ -64,7 +64,7 @@ function createDirectory(){
     return search(data[params.kind],params);
   }
   function resolveCompany(question){
-    const terms=' '+normalize(question)+' ';
+    const terms=' '+normalize(String(question||'').replace(/['’]s\b/gi,''))+' ';
     let best=null,length=0;
     for(const row of data.stock.items){
       const name=row.title.replace(/ (?:limited|ltd)$/,'');

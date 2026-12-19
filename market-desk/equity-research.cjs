@@ -183,7 +183,14 @@ function swing(rows,target){
     Math.abs(r.close/tail[i-1].close-1)>.35)))return null;
   const {last,sma20,sma50,rsi}=priceMetrics(ordered);
   const return20d=change(last,ordered.at(-21).close);
-  return {price:last,quoteDate:target,return20d,rsi,sma20,sma50,
+  const recent20=ordered.slice(-20).map(r=>r.close);
+  const support=Math.min(...recent20.slice(-15)),resistance=Math.max(...recent20);
+  const sma20DistPct=sma20?change(last,sma20):0,sma50DistPct=sma50?change(last,sma50):0;
+  const stopLoss=Math.min(sma20||last*0.97,support)*0.988;
+  const targetPrice=last+(last-stopLoss)*2;
+  const setupType=last/resistance>=0.992?'Breakout Watch':sma20DistPct<=2.2?'20-SMA Pullback':rsi>=60?'Momentum Leader':'Trend Continuation';
+  const optionsIdea=sma20DistPct<=3&&rsi<63?'Bull Put Spread':'Covered Call';
+  return {price:last,quoteDate:target,return20d,rsi,sma20,sma50,sma20DistPct,sma50DistPct,support,resistance,stopLoss,targetPrice,setupType,optionsIdea,
     passes:last>sma20 && sma20>sma50 && return20d>0 && rsi>=45 && rsi<=70};
 }
 
@@ -233,9 +240,13 @@ async function shortlist(services){
     assessed++;
     if(!metrics.passes){stages['Swing thresholds failed']++;continue;}
     const {latest,debtEquity}=fundamental(profile);
+    const reason=`${metrics.setupType}: +${rounded(metrics.sma20DistPct)}% above 20-SMA (₹${rounded(metrics.sma20)}), S/R ₹${rounded(metrics.support)} / ₹${rounded(metrics.resistance)} · ROCE ${rounded(latest.roce)}%.`;
     candidates.push({symbol:code,name:profile.name,price:metrics.price,quoteDate:target,return20d:rounded(metrics.return20d),
       rsi:rounded(metrics.rsi),roce:rounded(latest.roce),debtEquity:rounded(debtEquity),
-      reason:'Growing earnings and positive operating cash flow. Close above the 20-session average, with the 20 above the 50.'});
+      sma20:rounded(metrics.sma20),sma50:rounded(metrics.sma50),sma20DistPct:rounded(metrics.sma20DistPct),
+      support:rounded(metrics.support),resistance:rounded(metrics.resistance),
+      stopLoss:rounded(metrics.stopLoss),targetPrice:rounded(metrics.targetPrice),
+      setupType:metrics.setupType,optionsIdea:metrics.optionsIdea,reason});
     stages.Qualified++;
   }
   if(missing.length && !store.priceTask && now-(store.attempts.get('archive:'+target)||0)>900000){
@@ -259,7 +270,7 @@ async function shortlist(services){
 
 async function equity(symbol,services){
   const ticker=String(symbol||'').trim().toUpperCase();
-  if(!/^[A-Z0-9][A-Z0-9.&_-]{0,31}$/.test(ticker))throw Object.assign(Error('Enter a valid NSE ticker.'),{status:400});
+  if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(ticker))throw Object.assign(Error('Enter a valid NSE ticker.'),{status:400});
   const now=Date.now(),store=state(services),snap=publicSnapshot(store,now);
   const dataset=await readDataset(services,store,now);
   let profile=latestProfile(store.extra.get(ticker),snap.companies[ticker],dataset.get(ticker));

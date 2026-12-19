@@ -63,3 +63,47 @@ test('Public morning analysis requires all three sections and a citation for the
   assert.deepEqual(report.blocks.map(block=>block.text.split(' | ')[0]),['Catalyst','Impact','Watch']);
   assert.equal(report.blocks[0].citations[0].url,'https://www.rbi.org.in/');
 });
+
+test('Model settings validate bounds, switch installed models and forward inference options',async()=>{
+  const calls=[];
+  let gib=12;
+  const ai=createLocalAI({freeMemory:()=>gib*2**30,request:async(url,options)=>{
+    calls.push([url,options]);
+    if(url.endsWith('/tags'))return Response.json({models:[{name:'parallax-research:latest'},{name:'qwen3.5:9b'}]});
+    return Response.json({message:{content:'```json\n{"sections":[{"heading":"Summary","text":"Ready.","sources":[1]}]}\n```'}});
+  }});
+  const initial=await ai.details();
+  assert.equal(initial.model,'qwen3.5:9b');
+  assert.deepEqual(initial.availableModels,['qwen3.5:9b','parallax-research:latest']);
+  assert.equal(initial.settings.numCtx,8192);
+  assert.equal(initial.settings.keepAlive,'0');
+  assert.throws(()=>ai.configure({numCtx:1024}),{status:400});
+  assert.throws(()=>ai.configure({temperature:1.5}),{status:400});
+  assert.throws(()=>ai.configure({model:'untrusted:latest'}),{status:400});
+  ai.configure({model:'qwen3.5:9b',numCtx:16384,numPredict:1200,temperature:0.3,keepAlive:'15m'});
+  const updated=await ai.details();
+  assert.equal(updated.model,'qwen3.5:9b');
+  await ai.generate({model:updated.model,abort:new AbortController()},'Check',
+    {conversation:true,sources:[{title:'NSE',url:'https://www.nseindia.com/'}]});
+  const payload=JSON.parse(calls.at(-1)[1].body);
+  assert.equal(payload.model,'qwen3.5:9b');
+  assert.equal(payload.keep_alive,'15m');
+  assert.deepEqual(payload.options,{num_ctx:16384,num_predict:1200,temperature:0.3,top_p:0.85,repeat_penalty:1.08});
+  gib=11.5;
+  await ai.generate({model:updated.model,abort:new AbortController()},'Check');
+  assert.equal(JSON.parse(calls.at(-1)[1].body).keep_alive,0);
+  gib=10.5;
+  assert.equal((await ai.details()).model,'parallax-research:latest');
+  await assert.rejects(ai.generate({model:updated.model,abort:new AbortController()},'Check'),{status:503,retryMs:30000});
+  const reset=ai.configure({reset:true});
+  assert.equal(reset.model,'auto');
+  assert.equal(reset.numCtx,8192);
+  assert.equal(reset.keepAlive,'0');
+
+  ai.configure({model:'qwen3.5:9b',temperature:0.5},'alice');
+  ai.configure({model:'parallax-research:latest',temperature:0.1},'bob');
+  assert.equal((await ai.details(false,'alice')).model,'qwen3.5:9b');
+  assert.equal((await ai.details(false,'bob')).model,'parallax-research:latest');
+  assert.equal(ai.getSettings('alice').temperature,0.5);
+  assert.equal(ai.getSettings('bob').temperature,0.1);
+});

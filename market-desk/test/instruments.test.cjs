@@ -91,3 +91,32 @@ test('Bundled fund directory includes exact Direct Growth codes with dates and n
   assert.equal(matches(flex,{minReturn:'1',minAum:'500'}),true);
   assert.equal(matches(flex,{maxTer:'1'}),false);
 });
+
+test('Shared seriesIndicators computes MACD (12,26,9), supportResistance clusters pivots and trendline supports price anchors',()=>{
+  const {seriesIndicators,supportResistance,layoutBadges}=require('../public/analytics.js');
+  const bars=Array.from({length:60},(_,i)=>{
+    const wave=Math.sin(i/3)*12;
+    const close=200+i*0.5+wave;
+    return {date:`2026-10-${String(i+1).padStart(2,'0')}`,close,high:close+2,low:close-2};
+  });
+  const out=seriesIndicators(bars);
+  assert.equal(out[24].macd,null);
+  assert.ok(Number.isFinite(out[25].macd));
+  assert.equal(out[32].macdSignal,null);
+  assert.ok(Number.isFinite(out[33].macdSignal));
+  assert.ok(Math.abs(out.at(-1).macdHist-(out.at(-1).macd-out.at(-1).macdSignal))<1e-10);
+  const sr=supportResistance(bars,4);
+  assert.ok(sr.levels.length>0&&sr.levels.length<=4);
+  assert.ok(sr.supports.every(l=>l.price<=bars.at(-1).close));
+  assert.ok(sr.resistances.every(l=>l.price>bars.at(-1).close));
+  const badges=layoutBadges([{price:100},{price:101},{price:102}],l=>l.price-88);
+  assert.equal(badges[0].style.left,'6px');
+  assert.equal(badges[1].style.right,'6px');
+  assert.ok(parseFloat(badges[2].style.top)-parseFloat(badges[0].style.top)>=9.5);
+  const anchored=trendline(bars,[{date:bars[5].date,price:180},{date:bars[25].date,price:220}]);
+  assert.equal(anchored.start,5);
+  assert.equal(anchored.end,25);
+  assert.equal(anchored.fromPrice,180);
+  assert.equal(anchored.toPrice,220);
+  assert.equal(anchored.slope,2);
+});

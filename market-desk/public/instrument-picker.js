@@ -16,7 +16,8 @@ function InstrumentPicker({kind='stock',label,value='',onChange,onPick,filters=f
     A(-1);E('');B(true);
     const timer=setTimeout(async()=>{
       try{
-        const res=await fetch('/api/instruments?'+params,{signal:abort.signal}),data=await res.json();
+        const endpoint=kind==='us'?'/api/us/instruments?'+new URLSearchParams({q:query}).toString():'/api/instruments?'+params;
+        const res=await fetch(endpoint,{signal:abort.signal}),data=await res.json();
         if(!res.ok)throw Error(data.error||'Search failed.');
         if(live)R({params,data});
       }catch(e){if(live)E(e.message);}finally{if(live)B(false);}

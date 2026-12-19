@@ -1,7 +1,7 @@
 'use strict';
 const express=require('express'),fs=require('node:fs'),path=require('node:path');
 const legacy=path.resolve(__dirname,'../stock-research'),assets=path.join(__dirname,'public');
-function gateway(services,mode){
+function gateway(services,mode,learningCipher){
  const app=express();app.disable('x-powered-by');
  const api=(fn)=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);
  const localAI=require('./local-ai.cjs').createLocalAI();
@@ -14,7 +14,7 @@ function gateway(services,mode){
   verify:t=>t===publicAI?true:services.identity.call('me',{token:t}),generate:localAI.generate,opening:openingDigest,editions
  });
  async function modelSession(token,user){
-  const status=await localAI.status();
+  const status=await localAI.status(user?.username);
   if(!status.ready)return status;
   research.localSession(publicAI,{username:'public morning research',expires:Infinity},status.model,true,true);
   if(user)research.localSession(token,user,status.model);
@@ -25,14 +25,20 @@ function gateway(services,mode){
   if(!status.ready)throw Object.assign(Error(status.message),{status:503});
   return token(req);
  }
- async function aiStatus(){
-  const status=await modelSession();
+ async function aiStatus(force=false,sid,user){
+  const status=await localAI.details(force,user?.username);
+  if(status.ready){
+   research.localSession(publicAI,{username:'public morning research',expires:Infinity},status.model,true,true);
+   if(user)research.localSession(sid,user,status.model);
+  }
   const day=clock(Date.now()).day;
   return {day,edition:editions.read(day,'edition'),patternReport:editions.read(day,'patternReport'),
-   ...research.status(publicAI),...status,connected:status.ready,auto:true};
+   ...research.status(publicAI),...status,connected:status.ready,auto:true,geminiModels,
+   ...(user?{learning:learner.status(user.username)}:{})};
  }
- const releaseStatus=require('./release-status.cjs').createReleaseMonitor();
- const {rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief}=require('./decision-desk.cjs');
+ const {createReleaseMonitor,inspectVcs,createCheckpoint}=require('./release-status.cjs');
+ const releaseStatus=createReleaseMonitor();
+ const {rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief,summarizePortfolio}=require('./decision-desk.cjs');
  const {cachedQuote}=require('./feeds.cjs');
  const directory=require('./instruments.cjs').createDirectory();
  const {scanFundamentals,equityResearchBusy,warmEquityResearch}=require('./equity-research.cjs');
@@ -42,22 +48,37 @@ function gateway(services,mode){
  const passiveTracking=require('./passive-tracking.cjs').createTracking();
  const optionsChain=require('./options-chain.cjs').createOptionsChain();
  const patterns=require('./patterns.cjs').createPatterns(now=>scanFundamentals(services,now));
- let advanceRunning=false;
+ const brokerSessions=new Map();
+ const usMarket=require('./us-market.cjs').createUsMarket();
+ function brokerFor(req){
+  const sid=token(req);
+  if(!brokerSessions.has(sid))brokerSessions.set(sid,{owner:req.user.username,expires:req.user.expires,bridge:require('./broker-bridges.cjs').createBrokerBridges()});
+  return brokerSessions.get(sid).bridge;
+ }
+ const clearExpired=setInterval(()=>{for(const [sid,b] of brokerSessions)if(b.expires<=Date.now())brokerSessions.delete(sid);},60000);
+ clearExpired.unref();
+ const nseInsights=require('./nse-insights.cjs').createNseInsights({
+  patterns,
+  marketContext:require('./market-context.cjs'),
+  shortlistFn:()=>require('./equity-research.cjs').shortlist(services)
+ });
+ let autonomous=null;
+ let advanceRunning=false,training=false,repairing=false;
  const updateGate=require('./update-gate.cjs').createUpdateGate({jobsIdle:async()=>{
-  if(advanceRunning||patterns.busy()||localAI.busy()||equityResearchBusy(services)||
-    fundComparison.status().busy||passiveFunds.status().busy||optionsChain.busy())return false;
+  if(training||repairing||advanceRunning||patterns.busy()||localAI.busy()||equityResearchBusy(services)||
+    fundComparison.status().busy||passiveFunds.status().busy||optionsChain.busy()||autonomous?.busy())return false;
   const status=await services.scorer.call('status');
   return status?.job?.running===false;
  }});
  app.locals.prepareUpdate=updateGate.prepare;
  app.locals.cancelUpdate=updateGate.cancel;
  const advance=async()=>{
-  if(updateGate.paused()||advanceRunning)return;
+  if(updateGate.paused()||training||repairing||advanceRunning)return;
   advanceRunning=true;
   try{
    directory.refresh();fundComparison.tick();passiveFunds.tick();warmEquityResearch(services);
    const scan=patterns.status();
-   await Promise.allSettled([tickMorning(),modelSession().then(status=>status.ready&&research.tick(scan))]);
+   await Promise.allSettled([tickMorning(),modelSession().then(status=>status.ready&&research.tick(scan)),autonomous?.tick()]);
   }finally{advanceRunning=false;}
  };
  const schedule=setInterval(advance,30000);schedule.unref();
@@ -71,6 +92,7 @@ function gateway(services,mode){
  });
  app.use(express.json({limit:'120kb'}));
  app.get('/',(req,res)=>res.sendFile(path.join(assets,'index.html')));
+ app.get('/pricing',(req,res)=>res.sendFile(path.join(assets,'pricing.html')));
  app.use('/assets',express.static(assets,{index:false}));
  app.get('/health',api(async(req,res)=>{const checks=await Promise.all(Object.entries(services).map(async([name,s])=>{try{return [name,(await s.call('health')).ok===true];}catch{return [name,false];}}));res.status(checks.every(x=>x[1])?200:503).json({database:mode,version:require('./package.json').version,revision:process.env.DESK_REVISION||null,services:Object.fromEntries(checks)});}));
  app.use(['/api','/scorer'],(req,res,next)=>{
@@ -80,6 +102,7 @@ function gateway(services,mode){
  for(const action of ['register','login'])app.post('/api/'+action,api(async(req,res)=>{
   const result=await services.identity.call(action,req.body);const {token:t,generation,...account}=result;
   updateGate.activity();
+  brokerSessions.delete(token(req));
   research.forget(token(req));
   res.cookie('desk_sid',t,{httpOnly:true,sameSite:'strict',path:'/',...(req.body.remember===true?{maxAge:account.expires-Date.now()}:{})});res.json(account);
  }));
@@ -109,29 +132,88 @@ function gateway(services,mode){
  app.get('/api/research/options-chain',api(async(req,res)=>res.json(await optionsChain.get(String(req.query.symbol||'').toUpperCase()))));
  app.get('/api/releases',api(async(req,res)=>res.json({...await releaseStatus(),managed:process.env.DESK_MANAGED==='1'})));
  app.get('/api/me',(req,res)=>res.json(req.user));
- for(const action of ['logout','revoke'])app.post('/api/'+action,api(async(req,res)=>{await services.identity.call(action,{token:token(req)});research.forget(token(req),req.user.username,action==='revoke');res.clearCookie('desk_sid',{path:'/',sameSite:'strict',httpOnly:true});res.json({ok:true});}));
+ for(const action of ['logout','revoke'])app.post('/api/'+action,api(async(req,res)=>{await services.identity.call(action,{token:token(req)});brokerSessions.delete(token(req));if(action==='revoke')for(const [sid,b] of brokerSessions)if(b.owner===req.user.username)brokerSessions.delete(sid);research.forget(token(req),req.user.username,action==='revoke');res.clearCookie('desk_sid',{path:'/',sameSite:'strict',httpOnly:true});res.json({ok:true});}));
  app.use('/api/ai',(req,res,next)=>{
   if(req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
   next();
  });
- app.get('/api/ai/session',api(async(req,res)=>res.json(await aiStatus())));
- const chat=require('./market-chat.cjs').createChat({
+ app.get('/api/ai/session',api(async(req,res)=>res.json(await aiStatus(req.query.refresh==='1',token(req),req.user))));
+ app.post('/api/ai/settings',api(async(req,res)=>{
+  localAI.configure(req.body||{},req.user.username);
+  res.json(await aiStatus(true,token(req),req.user));
+ }));
+ const learner=require('./chat-learner.cjs').createLearner({root:learningCipher?process.env.DESK_PRIVATE:null,cipher:learningCipher});
+ autonomous=require('./autonomous-agents.cjs').createAutonomousDesk({
+  services,localAI,nseInsights,usMarket,
+  shortlistFn:()=>require('./equity-research.cjs').shortlist(services),
+  patterns,marketContext:require('./market-context.cjs'),editions,learner,releaseStatus,
+  warmFn:async()=>{directory.refresh();await nseInsights.insights({refresh:true});warmEquityResearch(services);await patterns.status();}
+ });
+ const {createChat,geminiModels}=require('./market-chat.cjs');
+ const chat=createChat({
   localAI,directory,stockQuote,instrumentEvidence,headlines,macroHeadlines,
   announcements:require('./research-news.cjs').announcements,
   indices:require('./market-context.cjs').indices,
-  archive:()=>editions.read(clock(Date.now()).day,'news')?.items||[]
+  archive:()=>editions.read(clock(Date.now()).day,'news')?.items||[],
+  learner,nseInsights,usMarket,
+  optionsSetup:sym=>autonomous.recommendOptions({symbol:sym,askAI:false})
  });
  app.post('/api/ai/chat',api(async(req,res)=>{
   const controller=new AbortController(),sid=token(req);
   res.once('close',()=>controller.abort());
-  const report=await chat(req.body,controller,async()=>services.identity.call('me',{token:sid}));
+  const report=await chat(req.body,controller,async()=>services.identity.call('me',{token:sid}),req.user.username);
   if(!controller.signal.aborted)res.json(report);
+ }));
+ app.post('/api/ai/chat/feedback',api(async(req,res)=>{
+  const learning=learner.feedback({...(req.body||{}),user:req.user.username});
+  res.json({learning});
+ }));
+ app.post('/api/ai/learning',api(async(req,res)=>{
+  const learning=learner.configure(req.user.username,req.body||{});
+  res.json({learning});
+ }));
+ app.post('/api/ai/learning/train',api(async(req,res)=>{
+  if(training||repairing||localAI.busy()||autonomous?.busy())throw Object.assign(Error('Local AI or background tasks are busy. Try again shortly.'),{status:429});
+  training=true;
+  try{
+   const {runSelfTrain}=require('../tools/self-train.cjs');
+   const details=await localAI.details(false,req.user.username);
+   const base=details.availableModels?.includes('qwen3.5:4b')?'qwen3.5:4b':null;
+   if(!base)throw Object.assign(Error('Install the local Qwen 4B base model before rebuilding the preset.'),{status:409});
+   const result=await runSelfTrain({privateDir:process.env.DESK_PRIVATE,baseModel:base,numCtx:details.settings.numCtx,temperature:details.settings.temperature,applyOllama:true});
+   res.json({applied:result.applied,message:result.message,status:await aiStatus(true,token(req),req.user)});
+  }finally{training=false;}
  }));
  app.get('/api/research/editions',api(async(req,res)=>res.json(editions.list(clock(Date.now()).day))));
  app.post('/api/ai/brief',api(async(req,res)=>{
   await requireModel(req);
   const preview=await research.run(publicAI,true);
   res.json({...await aiStatus(),preview});
+ }));
+ app.post('/api/ai/options-setup',api(async(req,res)=>{
+  const body=req.body||{};
+  const symbol=String(body.symbol||'NIFTY').trim().toUpperCase();
+  if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(symbol))return res.status(400).json({error:'Invalid ticker.'});
+  const isIdx=['NIFTY','BANKNIFTY','FINNIFTY'].includes(symbol);
+  const isUs=usMarket.US_UNIVERSE.some(([s])=>s===symbol);
+  if(isUs){
+   const uq=await usMarket.stock(symbol,brokerFor(req)).then(q=>q.synthetic?null:q).catch(()=>null);
+   return res.json(await autonomous.recommendOptions({
+    symbol,targetMonthlyPct:Number(body.targetMonthlyPct)||2,
+    spot:Number(body.spot)||uq?.price,dte:body.dte||21,iv:body.iv||0.26,
+    currency:'$',lotOverride:100,askAI:body.askAI!==false,bars:uq?.history||[]
+   }));
+  }
+  const [chain,quote]=await Promise.all([
+   isIdx?nseInsights.indexChain(symbol).catch(()=>null):optionsChain.get(symbol).catch(()=>null),
+   isIdx?require('./market-context.cjs').indexBySymbol(symbol).then(row=>row.synthetic?null:row).catch(()=>null):stockQuote(symbol).catch(()=>null)
+  ]);
+  const bars=quote?.history||patterns.bars(symbol)||[];
+  res.json(await autonomous.recommendOptions({
+   symbol,targetMonthlyPct:Number(body.targetMonthlyPct)||2,
+   spot:Number(body.spot)||chain?.spot||quote?.price,dte:body.dte,iv:body.iv,
+   askAI:body.askAI!==false,bars,chain
+  }));
  }));
  async function instrumentEvidence(topic,symbol){
   if(topic==='fund'){
@@ -150,16 +232,32 @@ function gateway(services,mode){
   const [book,feed,news]=await Promise.all([services.notebook.call('list',{owner:username}),
    macroHeadlines(now).catch(()=>null),headlines(now).catch(()=>null)]);
   const watch=book.entries.filter(entry=>entry.kind==='Watchlist');
+  const usSet=new Set(usMarket.US_UNIVERSE.map(([code])=>code));
   const cache=new Map(await Promise.all(watch.map(async entry=>{
-   const kind=entry.instrument||(/^\d{5,7}$/.test(entry.symbol)?'fund':'stock');
+   const kind=entry.instrument||(/^\d{5,7}$/.test(entry.symbol)?'fund':usSet.has(entry.symbol)?'us':'stock');
+   if(kind==='us'){
+    const cached=usMarket.cachedStock?usMarket.cachedStock(entry.symbol):null;
+    const uq=cached;
+    return [kind+':'+entry.symbol,uq&&!uq.synthetic?uq:null];
+   }
    return [kind+':'+entry.symbol,await cachedQuote(kind,entry.symbol)];
   })));
+  const lookup=(kind,symbol)=>{
+   if(kind==='us'){
+    const meta=usMarket.US_UNIVERSE.find(([code])=>code===symbol);
+    return meta?{code:meta[0],name:meta[1],category:meta[2],kind:'us'}:null;
+   }
+   return directory.lookup(kind,symbol);
+  };
   const macro=macroContext(feed,now);
   const setups=new Map((watch.length?patterns.status().items:[]).map(item=>[item.symbol,item]));
   const companies=watch.length?scanFundamentals(services,now).companies:undefined;
+  const items=rankedDecisions(watch,{bars:patterns.bars,signal:symbol=>setups.get(symbol),lookup,
+   cache,macro,headlines:[...(news?.items||[]),...(feed?.items||[])],companies,now});
+  const fx=usMarket.cachedFx();
   return {asOf:new Date(now).toISOString(),revision:book.revision,macro,
-   items:rankedDecisions(watch,{bars:patterns.bars,signal:symbol=>setups.get(symbol),lookup:directory.lookup,
-    cache,macro,headlines:[...(news?.items||[]),...(feed?.items||[])],companies,now})};
+   summary:summarizePortfolio(items,fx),
+   items};
  }
  app.get('/api/ai/decision-desk',api(async(req,res)=>res.json(await readDecisions(req.user.username))));
  app.post('/api/ai/decision-review',api(async(req,res)=>{
@@ -175,11 +273,42 @@ function gateway(services,mode){
  }))));
  app.post('/api/ai/chart',api(async(req,res)=>{
   const selected=chartRequest(req.body);
-  res.json(await research.reviewChart(await requireModel(req),async()=>chartEvidence(selected,await stockQuote(selected.symbol))));
+  const us=req.body.market==='us';
+  res.json(await research.reviewChart(await requireModel(req),async()=>{
+   const quote=us?await usMarket.stock(selected.symbol,brokerFor(req)):await stockQuote(selected.symbol);
+   return chartEvidence(selected,quote);
+  }));
  }));
  app.get('/api/research/opening',api(async(req,res)=>res.json(await openingDigest())));
  app.get('/api/research/news',api(async(req,res)=>res.json(await require('./research-news.cjs').headlines())));
- app.get('/api/research/indices',api(async(req,res)=>res.json(await require('./market-context.cjs').indices())));
+ app.get('/api/research/indices',api(async(req,res)=>{
+  const mc=require('./market-context.cjs');
+  const raw=String(req.query.symbols||'').trim();
+  if(!raw)return res.json(await mc.indices());
+  const picked=raw.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean).slice(0,2);
+  const resolveOne=sym=>{
+    const inCatalog=mc.listIndianCatalog().some(x=>x.symbol===sym);
+    return inCatalog?mc.indexBySymbol(sym):usMarket.indexBySymbol(sym);
+  };
+  const rows=await Promise.all(picked.map(resolveOne));
+  res.json({indices:rows,primary:picked[0],secondary:picked[1]||null,defaultRegion:'India',checkedAt:new Date().toISOString()});
+ }));
+ app.get('/api/indices/catalog',api(async(req,res)=>{
+  const mc=require('./market-context.cjs');
+  res.json({
+   defaultPrimary:'NIFTY',
+   defaultSecondary:'BANKNIFTY',
+   defaultRegion:'India',
+   openSources:[
+    'NSE India Public Archives & Option Chain',
+    'AMFI / MFAPI.in Open NAV API',
+    'Yahoo Finance Public Chart JSON (Keyless)',
+    'Stooq Open EOD CSV (Keyless)',
+    'Ollama Open-Weight Local LLMs + SQLite'
+   ],
+   items:[...mc.listIndianCatalog(),...usMarket.listIndexCatalog()]
+  });
+ }));
  app.get('/api/research/fund',api(async(req,res)=>{
   const symbol=String(req.query.symbol||'');
   const feed=await services.feeds.call('fund',{symbol}).catch(()=>null);
@@ -191,24 +320,60 @@ function gateway(services,mode){
   res.json(await require('./equity-research.cjs').equity(symbol,services));
  }));
  app.get('/api/research/shortlist',api(async(req,res)=>res.json(await require('./equity-research.cjs').shortlist(services))));
+ app.get('/api/research/nse-insights',api(async(req,res)=>res.json(await nseInsights.insights({refresh:req.query.refresh==='1'}))));
+ app.get('/api/research/index-chain',api(async(req,res)=>res.json(await nseInsights.indexChain(req.query.symbol||'NIFTY'))));
+ app.get('/api/research/morning-brief',api(async(req,res)=>res.json(await autonomous.getMorningBrief({refresh:req.query.refresh==='1',withAI:req.query.ai==='1'}))));
+ app.get('/api/agents/status',api(async(req,res)=>{
+  const [diag,prop]=await Promise.all([autonomous.diagnose(),Promise.resolve(autonomous.proposals())]);
+  res.json({...diag,proposals:prop.items,lastAgentRun:prop.lastRun});
+ }));
+ app.post('/api/agents/repair',api(async(req,res)=>{
+  if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
+  if(repairing||training||autonomous.busy())return res.status(429).json({error:'Maintenance in progress. Try again shortly.'});
+  repairing=true;
+  try{res.json(await autonomous.repair({withAI:req.body?.withAI!==false}));}finally{repairing=false;}
+ }));
+ app.get('/api/vcs/status',api(async(req,res)=>res.json(await inspectVcs())));
+ app.post('/api/vcs/checkpoint',api(async(req,res)=>{
+  if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
+  res.json(await createCheckpoint({note:req.body?.note}));
+ }));
+ app.get('/api/brokers/status',api(async(req,res)=>res.json(brokerFor(req).status())));
+ app.post('/api/brokers/config',api(async(req,res)=>{
+  if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
+  if(req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
+  res.json(brokerFor(req).configure(req.body||{}));
+ }));
+ app.get('/api/us/instruments',api(async(req,res)=>res.json(usMarket.findUs({q:req.query.q,offset:Number(req.query.offset)||0}))));
+ app.get('/api/us/stock',api(async(req,res)=>res.json(await usMarket.stock(req.query.symbol||'AAPL',brokerFor(req)))));
+ app.get('/api/us/indices',api(async(req,res)=>res.json(await usMarket.indices())));
+ app.get('/api/us/shortlist',api(async(req,res)=>res.json(await usMarket.shortlist())));
  app.get('/api/book',api(async(req,res)=>res.json(await services.notebook.call('list',{owner:req.user.username}))));
  for(const action of ['save','remove','holding','position','preference'])app.post('/api/book/'+action,api(async(req,res)=>{
   if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
   res.json(await services.notebook.call(action,{...req.body,owner:req.user.username}));
  }));
- async function stockQuote(symbol){
+ async function stockQuote(symbol,bridge=null){
   const signal=patterns.signal(symbol),bars=patterns.bars(symbol);
-  const row=await services.feeds.call('stock',{symbol}).catch(e=>{if(!bars.length)throw e;return null;});
-  if(!row){const close=bars.at(-1);return {symbol,name:directory.lookup('stock',symbol)?.name||symbol,
-    signal,history:bars,price:close.close,asOf:close.date,delivery:'Saved NSE daily bars',source:'NSE daily reports',url:'https://www.nseindia.com/all-reports'};}
-  const joined=new Map(row.history.map(r=>[r.date,r]));
+  const [row,brokerQuote]=await Promise.all([
+   services.feeds.call('stock',{symbol}).catch(e=>{if(!bars.length)throw e;return null;}),
+   bridge?.fetchIndianQuote?bridge.fetchIndianQuote(symbol).catch(()=>null):Promise.resolve(null)
+  ]);
+  const base=!row?{symbol,name:directory.lookup('stock',symbol)?.name||symbol,
+    signal,history:bars,price:bars.at(-1).close,asOf:bars.at(-1).date,delivery:'Saved NSE daily bars',source:'NSE daily reports',url:'https://www.nseindia.com/all-reports'}:row;
+  const joined=new Map((base.history||[]).map(r=>[r.date,r]));
   for(const bar of bars)joined.set(bar.date,bar);
-  return {...row,signal,history:[...joined.values()].sort((a,b)=>a.date.localeCompare(b.date))};
+  if(brokerQuote?.bar)joined.set(brokerQuote.bar.date,brokerQuote.bar);
+  const history=[...joined.values()].sort((a,b)=>a.date.localeCompare(b.date));
+  if(brokerQuote){
+   return {...base,signal,history,price:brokerQuote.price,asOf:brokerQuote.asOf,delivery:brokerQuote.delivery,source:brokerQuote.source,url:brokerQuote.url};
+  }
+  return {...base,signal,history};
  }
  app.get('/api/stock',api(async(req,res)=>{
   const symbol=String(req.query.symbol||'').toUpperCase();
   if(!/^[A-Z0-9&_-][A-Z0-9.&_-]{0,31}$/.test(symbol))return res.status(400).json({error:'Invalid NSE ticker.'});
-  res.json(await stockQuote(symbol));
+  res.json(await stockQuote(symbol,brokerFor(req)));
  }));
  for(const action of ['fund','search'])app.get('/api/'+action,api(async(req,res)=>res.json(await services.feeds.call(action,{symbol:req.query.symbol,q:req.query.q}))));
  app.get('/scorer/',(req,res)=>{

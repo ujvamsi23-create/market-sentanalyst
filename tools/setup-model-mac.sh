@@ -60,7 +60,7 @@ if [[ "${1:-}" == --retry ]]; then
   shift
 fi
 model="${1:-qwen3.5:4b}"
-case "$model" in qwen3.5:0.8b|qwen3.5:2b|qwen3.5:4b) ;; *) echo 'Choose a supported local Qwen model.' >&2; exit 1 ;; esac
+case "$model" in qwen3.5:0.8b|qwen3.5:2b|qwen3.5:4b|qwen3.5:9b) ;; *) echo 'Choose a supported local Qwen model.' >&2; exit 1 ;; esac
 
 if ! command -v brew >/dev/null; then
   for brew_path in /opt/homebrew/bin/brew /usr/local/bin/brew; do

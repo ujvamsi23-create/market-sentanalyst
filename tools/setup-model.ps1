@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('qwen3.5:0.8b','qwen3.5:2b','qwen3.5:4b')][string]$Model = 'qwen3.5:4b',
+    [ValidateSet('qwen3.5:0.8b','qwen3.5:2b','qwen3.5:4b','qwen3.5:9b')][string]$Model = 'qwen3.5:4b',
     [switch]$IfNeeded
 )
 

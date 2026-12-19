@@ -46,6 +46,11 @@ function savedSeries(entry,kind,bars,cachedQuote){
       url:fund?'https://api.mfapi.in/mf/'+symbol:safeUrl(snapshot?.url),
       rows:fund?fund.history.map(([date,close])=>({date,close})):snapshot?.history||[]};
   }
+  if(kind==='us'){
+    return !cachedQuote?.synthetic&&cachedQuote?.history?.length
+      ?{rows:cachedQuote.history,source:cachedQuote.source||'Yahoo Finance · US Market',url:safeUrl(cachedQuote.url)}
+      :{rows:[],source:null,url:null};
+  }
   const stored=large.closes[symbol],snapshot=equities.stock[symbol]||snapshots.stock[symbol];
   const nse=bars(symbol),cached=cachedQuote?.history||[];
   const snapshotDate=snapshot?.history?.at(-1)?.date||'',storedDate=stored?.rows.at(-1)?.[0]||'';
@@ -68,6 +73,10 @@ function relevantDrivers(kind,exposure){
   if(kind==='fund'){
     if(/debt|bond|gilt|duration|money market|banking/i.test(exposure))names.push('Interest rates');
     if(/international|global|overseas/i.test(exposure))names.push('Indian rupee');
+  }else if(kind==='us'){
+    if(/oil|energy|commodit/i.test(exposure))names.push('Crude oil');
+    if(/financ|bank|bond|treasury|rate/i.test(exposure))names.push('Interest rates');
+    if(/tech|semiconductor|communication|etf|india/i.test(exposure))names.push('Indian rupee');
   }else{
     if(/oil|gas|energy|aviation|airline|paint|chemicals/i.test(exposure))names.push('Crude oil');
     if(/bank|financial|realty|finance|capital markets/i.test(exposure))names.push('Interest rates');
@@ -133,7 +142,7 @@ function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,ca
     const profile=kind==='stock'&&Object.hasOwn(companies,symbol)?companies[symbol]:null;
     const sector=kind==='stock'?profile?.sector:metadata?.category;
     const company=companyEvidence(profile,today);
-    const news=kind==='stock'?companyHeadlines(headlines,now,symbol,metadata?.name||profile?.name):[];
+    const news=(kind==='stock'||kind==='us')?companyHeadlines(headlines,now,symbol,metadata?.name||profile?.name):[];
     const setup=kind==='stock'?signal(symbol):null;
     const trigger=setup?.session===last?.date?setup?.matches?.[0]?.level:null;
     const level=round(trigger);
@@ -142,7 +151,7 @@ function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,ca
       risk:'A stale or missing price can hide a material move.',
       invalidation:'Reassess after a verified close or NAV dated within seven calendar days.'};
     if(!stale){
-      if(holding&&kind==='stock'&&move!==null&&move<=-5){
+      if(holding&&(kind==='stock'||kind==='us')&&move!==null&&move<=-5){
         decision={priority:90,action:'Review holding risk',reason:'The saved equity close fell at least 5% over 20 sessions.',
           risk:'Check corporate actions, liquidity and whether the original thesis still holds.',
           invalidation:'Reassess if the 20-session decline narrows to less than 5% on current closes.'};
@@ -183,8 +192,9 @@ function rankedDecisions(entries,{bars=()=>[],signal=()=>null,lookup=()=>null,ca
         invalidation:'Reassess when a newer comparable filing explains or reverses the decline.'};
     }
     const position=holding?valuePosition(entry.position,last,today):null;
-    return {symbol,kind,name:metadata?.name||entry.note||symbol,holding,position,exposure,company,news,macroEvidence,...decision,
-      evidence:last?{date:last.date,close:last.close,move,rsi:kind==='stock'?round(last.rsi):null,source:series.source,url:series.url}:null};
+    const currency=kind==='us'?'USD':'INR';
+    return {symbol,kind,currency,name:metadata?.name||entry.note||symbol,holding,position,exposure,company,news,macroEvidence,...decision,
+      evidence:last?{date:last.date,close:last.close,move,rsi:(kind==='stock'||kind==='us')?round(last.rsi):null,source:series.source,url:series.url}:null};
   }).sort((a,b)=>b.priority-a.priority||a.symbol.localeCompare(b.symbol)||a.kind.localeCompare(b.kind));
 }
 
@@ -200,6 +210,8 @@ function chartRequest(body){
 }
 
 function chartEvidence({symbol,period,anchors,through},quote){
+  if(quote.synthetic)throw fault(422,'Chart analysis needs published prices. Only a simulation is available.');
+  const usd=quote.currency==='USD';
   let history=quote.history;
   if(through!==undefined){
     const index=history.findIndex(row=>row.date===through);
@@ -222,17 +234,17 @@ function chartEvidence({symbol,period,anchors,through},quote){
   const signal=quote.signal;
   const pattern=Array.isArray(signal?.matches)&&rows.some(row=>row.date===signal.session)?{session:signal.session,volumeRatio:signal.volumeRatio,
     matches:signal.matches.filter(item=>Number.isFinite(item.level)).map(({name,level})=>({name,level}))}:null;
-  return {symbol,period:period||'All',sessions:rows.length,firstDate:first.date,lastDate:last.date,
+  return {symbol,currency:usd?'USD':'INR',period:period||'All',sessions:rows.length,firstDate:first.date,lastDate:last.date,
     firstClose:first.close,lastClose:last.close,returnPct:round(100*(last.close/first.close-1)),rsi14:round(last.rsi),
-    sma20:round(last.sma20),sma50:round(last.sma50),slopeInrPerSession:round(fit.slope),rSquared:round(fit.r2),
-    residualDeviationInr:round(fit.deviation),highlight,
-    drawnTrend:drawn?{from:drawn.from.date,to:drawn.to.date,sessionsBetween:drawn.end-drawn.start,slopeInrPerSession:round(drawn.slope)}:null,
+    sma20:round(last.sma20),sma50:round(last.sma50),[usd?'slopeUsdPerSession':'slopeInrPerSession']:round(fit.slope),rSquared:round(fit.r2),
+    [usd?'residualDeviationUsd':'residualDeviationInr']:round(fit.deviation),highlight,
+    drawnTrend:drawn?{from:drawn.from.date,to:drawn.to.date,sessionsBetween:drawn.end-drawn.start,[usd?'slopeUsdPerSession':'slopeInrPerSession']:round(drawn.slope)}:null,
     pattern,source:quote.source,url:safeUrl(quote.url)};
 }
 
 function decisionBrief(items,asOf){
   const compact=items.slice(0,4).map(row=>({
-    symbol:row.symbol,kind:row.kind,holding:row.holding,exposure:row.exposure,reason:row.reason,
+    symbol:row.symbol,kind:row.kind,currency:row.currency,holding:row.holding,exposure:row.exposure,reason:row.reason,
     risk:row.risk,reassessWhen:row.invalidation,
     position:row.position?.valuedOn?{date:row.position.valuedOn,stale:row.position.stale,pnlPct:row.position.pnlPct}:null,
     observation:row.evidence&&{date:row.evidence.date,close:row.evidence.close,periodChangePct:row.evidence.move,rsi:row.evidence.rsi},
@@ -249,4 +261,60 @@ function decisionBrief(items,asOf){
   return {prompt,sources,scope:compact.map(row=>row.symbol)};
 }
 
-module.exports={rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief,valuePosition};
+function summarizePortfolio(items,usdInr=null){
+  const fx=Number.isFinite(usdInr)&&usdInr>0?usdInr:null;
+  const held=(items||[]).filter(i=>i.holding);
+  const bucket=()=>({count:0,valuedCount:0,value:0,cost:0,hasCost:true});
+  const inr=bucket(),usd=bucket();
+  const byExposure=new Map();
+  let totalCombinedVal=0,totalCombinedCost=0,hasAllCosts=true;
+  for(const item of held){
+    const isUsd=item.kind==='us'||item.currency==='USD';
+    const b=isUsd?usd:inr;
+    b.count++;
+    const val=item.position?.value,cost=item.position?.cost;
+    if(Number.isFinite(val)&&val>0){
+      b.valuedCount++;
+      b.value+=val;
+      const inrVal=isUsd?val*fx:val;
+      totalCombinedVal+=inrVal;
+      const label=item.exposure||(isUsd?'US Equity':item.kind==='fund'?'Mutual Fund':'Indian Equity');
+      byExposure.set(label,(byExposure.get(label)||0)+inrVal);
+      if(Number.isFinite(cost)&&cost>0){
+        b.cost+=cost;
+        totalCombinedCost+=isUsd?cost*fx:cost;
+      }else{
+        b.hasCost=false;
+        hasAllCosts=false;
+      }
+    }
+  }
+  const finalize=b=>({
+    count:b.count,valuedCount:b.valuedCount,
+    value:b.valuedCount?round(b.value):null,
+    cost:b.valuedCount&&b.hasCost?round(b.cost):null,
+    pnl:b.valuedCount&&b.hasCost?round(b.value-b.cost):null,
+    pnlPct:b.valuedCount&&b.hasCost&&b.cost>0?round(100*(b.value/b.cost-1)):null
+  });
+  const valuedTotal=inr.valuedCount+usd.valuedCount;
+  const canConvert=!usd.valuedCount||fx!==null;
+  const allocation=canConvert&&totalCombinedVal>0
+    ?[...byExposure.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,v])=>({name,weightPct:round(100*v/totalCombinedVal)}))
+    :[];
+  return {
+    holdingsCount:held.length,
+    valuedCount:valuedTotal,
+    usdInr:round(fx),
+    inr:finalize(inr),
+    usd:finalize(usd),
+    combinedInr:canConvert&&valuedTotal?{
+      value:round(totalCombinedVal),
+      cost:hasAllCosts?round(totalCombinedCost):null,
+      pnl:hasAllCosts?round(totalCombinedVal-totalCombinedCost):null,
+      pnlPct:hasAllCosts&&totalCombinedCost>0?round(100*(totalCombinedVal/totalCombinedCost-1)):null
+    }:null,
+    allocation
+  };
+}
+
+module.exports={rankedDecisions,macroContext,chartRequest,chartEvidence,decisionBrief,valuePosition,summarizePortfolio};
