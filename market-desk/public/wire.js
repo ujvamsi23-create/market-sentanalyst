@@ -1,7 +1,7 @@
 'use strict';
 const Wire=(()=>{
   const h=React.createElement,{useState}=React;
-  const colors=['#18181b','#71717a','#15803d','#b45309'];
+  const colors=['#3730a3','#0284c7','#15803d','#c2410c'];
   const topics=['Policy and rates','Global markets','Corporate events','Market positioning'];
   const paths={
     Catalyst:'m13 2-8 12h6l-1 8 9-13h-7z',

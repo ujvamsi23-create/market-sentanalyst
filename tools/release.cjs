@@ -102,8 +102,14 @@ function select({repo,cache,mode,rollback=false,testedOnly=false,checkOnly=false
       if(git(repo,['status','--porcelain','--untracked-files=no']))throw Error('The source checkout has local edits.');
       git(repo,['-c','credential.helper=','fetch','--quiet','--no-tags','origin','refs/heads/main:refs/desk/available']);
       target=git(repo,['rev-parse','refs/desk/available^{commit}']);
-      git(repo,['merge-base','--is-ancestor',head,target]);
-      if(s.active)git(repo,['merge-base','--is-ancestor',s.active.sha,target]);
+      try {
+        git(repo,['merge-base','--is-ancestor',head,target]);
+        if(s.active)git(repo,['merge-base','--is-ancestor',s.active.sha,target]);
+      } catch {
+        git(repo,['merge-base','--is-ancestor',target,head]);
+        if(s.active)git(repo,['merge-base','--is-ancestor',s.active.sha,head]);
+        target=head;
+      }
     }catch(e){onIssue('fetch');log('Using the last local version. '+e.message);target=usable(s.active)?s.active.sha:head;}
     if(usable(s.active)&&(s.active.sha===target||s.blocked===target)){db.exec('COMMIT');return s.active;}
     function stage(sha){
