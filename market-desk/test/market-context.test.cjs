@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 function loadContext(t, fetchImpl) {
+  const prevPrivate = process.env.DESK_PRIVATE;
+  delete process.env.DESK_PRIVATE;
+  t.after(() => { if (prevPrivate === undefined) delete process.env.DESK_PRIVATE; else process.env.DESK_PRIVATE = prevPrivate; });
   t.mock.method(globalThis, 'fetch', fetchImpl);
   delete require.cache[require.resolve('../market-context.cjs')];
   return require('../market-context.cjs');

@@ -60,7 +60,8 @@ function prepare(release, source, mode, previous){
     ['-m','venv','--system-site-packages',path.join(desk,'.venv')],desk,{stdio:'inherit'});
   const python=pythonFor(release);
   command(python,['-m','pip','install','--disable-pip-version-check','--retries','0','--timeout','15','-r',path.join(release,'stock-research','requirements.txt')],desk,{stdio:'inherit'});
-  const env={...process.env,DESK_PYTHON:python,PYTHONDONTWRITEBYTECODE:'1'};
+  const {DESK_PRIVATE: _unusedPrivate, ...baseEnv} = process.env;
+  const env = {...baseEnv, DESK_PYTHON: python, PYTHONDONTWRITEBYTECODE: '1'};
   const suite=fs.readdirSync(path.join(desk,'test')).filter(name=>name.endsWith('.test.cjs')).sort();
   command(process.execPath,['--test',...suite.map(name=>path.join(desk,'test',name))],release,{stdio:'inherit',env});
   command(python,['-m','unittest','-q','test_server'],path.join(release,'stock-research'),{stdio:'inherit',env});
