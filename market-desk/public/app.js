@@ -496,6 +496,13 @@ function Account({user,book,update,onExit}){
    setBrokers(data);setLicKey('');setCredA('');setCredB('');setBrokerMsg(brokerProvider+' credentials are available for this session.');
   }catch(x){E(x.message);}finally{setBusy('');}
  }
+ async function checkBroker(id){
+  setBusy('check');E('');setBrokerMsg('');
+  try{
+   const d=await api('/api/brokers/check',{provider:id},user.username);
+   setBrokerMsg(id+' verified · '+d.symbol+' observation '+d.asOf+'.');
+  }catch(x){E(x.message);}finally{setBusy('');}
+ }
  async function clearBroker(id){
   setBusy('broker');E('');setBrokerMsg('');
   try{
@@ -568,6 +575,7 @@ function Account({user,book,update,onExit}){
         input(brokerProvider==='alpaca'?'API Secret Key':'Access Token',credB,setCredB,{type:'password',autoComplete:'off',required:true}),
         input('License key (PRLX1 signed or preview)',licKey,setLicKey,{type:'password',autoComplete:'off'})),
       h('div',{className:'tools'},submit('Use for this session',busy==='broker'),
+        brokers?.providers.filter(p=>p.configured&&p.id!=='dhan').map(p=>button('Verify '+p.id,()=>checkBroker(p.id),'pill',{key:'check-'+p.id,disabled:Boolean(busy)})),
         brokers?.providers.filter(p=>p.configured).map(p=>button('Disconnect '+p.id,()=>clearBroker(p.id),'pill',{key:p.id,disabled:Boolean(busy)})))),
     brokerMsg&&h('p',{className:'jarvis-badge','data-tone':'good',style:{marginTop:'8px'}},brokerMsg)),
   h('section',{className:'card open-source-card'},

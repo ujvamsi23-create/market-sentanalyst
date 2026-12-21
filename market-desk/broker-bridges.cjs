@@ -135,7 +135,23 @@ function createBrokerBridges({publicKeyPem,fetchImpl=globalThis.fetch,now=Date.n
     };
   }
 
-  return {status,configure,credentials,fetchIndianQuote,PLANS,PROVIDERS};
+  async function checkConnection(provider){
+    if(!Object.hasOwn(PROVIDERS,provider))throw Object.assign(Error('Choose a supported provider.'),{status:400});
+    if(!credentials(provider))throw Object.assign(Error('Enter credentials for this session first.'),{status:400});
+    if(provider==='dhan')throw Object.assign(Error('Connection verification is unavailable for Dhan.'),{status:422});
+    try{
+      if(provider==='zerodha'){
+        const quote=await fetchIndianQuote('TCS');
+        return {provider,ok:true,checkedAt:new Date(now()).toISOString(),symbol:'TCS',asOf:quote.asOf};
+      }
+      const keys=credentials('alpaca');
+      const r=await fetchImpl('https://data.alpaca.markets/v2/stocks/AAPL/bars/latest?feed=iex',{redirect:'error',signal:AbortSignal.timeout(5500),headers:{'APCA-API-KEY-ID':keys.apiKey,'APCA-API-SECRET-KEY':keys.apiSecret,Accept:'application/json'}});
+      const data=r.ok?await r.json():null;
+      if(!data?.bar?.t||!Number.isFinite(data.bar.c)||data.bar.c<=0)throw Error('Unavailable');
+      return {provider,ok:true,checkedAt:new Date(now()).toISOString(),symbol:'AAPL',asOf:String(data.bar.t).slice(0,10)};
+    }catch{throw Object.assign(Error('Provider could not verify this connection. Check the key, permissions and network, then retry.'),{status:502});}
+  }
+  return {status,configure,credentials,fetchIndianQuote,checkConnection,PLANS,PROVIDERS};
 }
 
 module.exports={createBrokerBridges,PLANS,PROVIDERS};

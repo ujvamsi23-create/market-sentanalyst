@@ -344,6 +344,10 @@ function gateway(services,mode,learningCipher){
   if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
   res.json(await createCheckpoint({note:req.body?.note}));
  }));
+ app.post('/api/brokers/check',api(async(req,res)=>{
+  if(req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});
+  res.json(await brokerFor(req).checkConnection(req.body?.provider));
+ }));
  app.get('/api/brokers/status',api(async(req,res)=>res.json(brokerFor(req).status())));
  app.post('/api/brokers/config',api(async(req,res)=>{
   if(req.get('X-Desk-User')&&req.get('X-Desk-User')!==req.user.username)return res.status(409).json({error:'Account changed. Reload this page.'});

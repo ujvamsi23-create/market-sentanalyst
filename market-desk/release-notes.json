@@ -1,6 +1,7 @@
 {
-  "version": "1.10.0",
+  "version": "1.10.1",
   "highlights": [
+    "Verify Alpaca or Zerodha credentials from Account settings with a dated provider observation. Keys remain in the current sign-in session.",
     "Explore US stocks and ETFs alongside Indian markets. Compare global indices and draw trend lines with RSI, MACD and support levels.",
     "The new options studio models multi-leg payoffs, Greeks and price shocks. The calculator adds India and US tax scenarios.",
     "Morning wire adds volatility, institutional flows and index options when feeds are available. Simulated charts are labelled and excluded from live rankings.",
