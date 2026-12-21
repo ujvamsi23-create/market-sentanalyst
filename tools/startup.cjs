@@ -174,6 +174,7 @@ async function supervise({config=read(configFile),canonical=repo}={}) {
   if (!config) return;
   const log = new DatabaseSync(path.join(state, 'supervisor.sqlite'));
   try { log.exec('BEGIN IMMEDIATE'); } catch (error) { log.close(); if (busy(error)) return; throw error; }
+  let startupAt=Date.now();
   let child, failures = 0, unhealthy = 0, stop = false, gatewayPid, checkingRelease = false, recovering = false;
   let candidate, launchTested = false, updateId = 0, updateInProgress = false;
   let releaseIssue;
@@ -255,7 +256,7 @@ async function supervise({config=read(configFile),canonical=repo}={}) {
       }
       if (child) {
         status(updateInProgress?'updating':'starting',updateInProgress?'Waiting for the idle gateway to stop.':'Waiting for the gateway and service workers.');
-        if (gatewayPid && ++unhealthy === 5) {
+        if (gatewayPid && Date.now()-startupAt>300000 && ++unhealthy === 5) {
           report('Gateway health checks failed repeatedly. Restarting the supervised launch.');
           if (child.connected) child.disconnect();
         }
@@ -264,7 +265,7 @@ async function supervise({config=read(configFile),canonical=repo}={}) {
       }
       if (check) { status('waiting','Another gateway is using this private data directory.');await wait(15000); continue; }
       updateInProgress=false;
-      const started = Date.now();
+      const started = Date.now();startupAt=started;
       const output = fs.openSync(logFile, 'a', 0o600);
       try { child = fork(path.join(__dirname, 'release.cjs'), launchTested?[mode,'--launch-tested']:[mode], {cwd: canonical, windowsHide: true, env, stdio: ['ignore', output, output, 'ipc']}); }
       finally { fs.closeSync(output); }

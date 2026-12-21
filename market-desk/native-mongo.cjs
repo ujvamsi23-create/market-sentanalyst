@@ -28,7 +28,7 @@ async function startNative(dir,cfg,executable){
   const log=path.join(dir,'mongo-start-'+process.pid+'-'+Date.now()+'.log');
   const child=spawn(executable,['--bind_ip','127.0.0.1','--port',String(cfg.mongoPort),'--auth','--dbpath',dbPath,'--logpath',log,'--setParameter','diagnosticDataCollectionEnabled=false'],{windowsHide:true,stdio:'ignore'});
   let error;child.once('error',e=>{error=e;});
-  const deadline=Date.now()+90000;
+  const deadline=Date.now()+300000;
   const kill=()=>{if(child.exitCode===null&&!child.killed)child.kill();};
   process.once('exit',kill);
   try{
