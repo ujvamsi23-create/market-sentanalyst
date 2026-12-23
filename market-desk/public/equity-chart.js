@@ -47,7 +47,7 @@
     const macdY=v=>40-(v/macdMax)*33;
     const current=Math.min(cursor??(size-1),size-1),bar=data[current],width=Math.min(8,300/size);
     const fmt=n=>Number.isFinite(n)?n.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
-    const trendColor=data.at(-1).close>=data[0].close?'#059669':'#dc2626';
+    const trendColor=data.at(-1).close>=data[0].close?'#48d6a7':'#ff7185';
     const closes=data.map((b,i)=>x(i)+','+y(b.close)).join(' ');
     const ticks=[...new Set([0,0.25,0.5,0.75,1].map(fraction=>Math.round((size-1)*fraction)))];
     const dotPosition={left:x(current)/640*100+'%',top:y(bar.close)/160*100+'%'};
@@ -160,28 +160,28 @@
             h('stop',{offset:'0%',stopColor:trendColor,stopOpacity:.36}),h('stop',{offset:'100%',stopColor:trendColor,stopOpacity:.03}))),
           ticks.map(i=>h('line',{key:i,x1:x(i),x2:x(i),y1:0,y2:160,className:'equity-time-grid'})),
           [low,(low+high)/2,high].map((v,i)=>horizontal(v,y,'#e2e8f0','grid-'+i)),
-          candleMode?line('close','#475569',y):
+          candleMode?line('close','#b5c3ce',y):
             h(scope.React.Fragment,null,
               h('polygon',{className:'equity-area-fill',points:x(0)+',160 '+closes+' '+x(size-1)+',160',style:{fill:'url(#'+gradientId+')'}}),
               h('polyline',{points:closes,stroke:trendColor,fill:'none',className:'equity-trace equity-area-line'})),
           candleMode&&data.map((b,i)=>{
             if(![b.open,b.high,b.low].every(Number.isFinite))return null;
-            const color=b.close>=b.open?'#059669':'#dc2626';
+            const color=b.close>=b.open?'#48d6a7':'#ff7185';
             return h('g',{key:b.date,fill:color,stroke:color},h('line',{x1:x(i),x2:x(i),y1:y(b.high),y2:y(b.low)}),
               h('rect',{x:x(i)-width/2,y:Math.min(y(b.open),y(b.close)),width,height:Math.max(1,Math.abs(y(b.open)-y(b.close)))}));
           }),
-          showSR&&sr&&sr.resistances.map((lvl,i)=>h('line',{key:'res-'+i,x1:0,x2:640,y1:y(lvl.price),y2:y(lvl.price),stroke:'#dc2626',strokeDasharray:'5 4',className:'equity-trace'})),
-          showSR&&sr&&sr.supports.map((lvl,i)=>h('line',{key:'sup-'+i,x1:0,x2:640,y1:y(lvl.price),y2:y(lvl.price),stroke:'#059669',strokeDasharray:'5 4',className:'equity-trace'})),
-          showFit&&line('sma20','#6d28d9',y),showFit&&line('sma50','#0284c7',y),
-          showFit&&[0,-2,2].map(n=>h('polyline',{key:n,stroke:'#d97706',strokeDasharray:n?'2 5':'6 4',fill:'none',className:'equity-trace',points:fit.fit.map((v,i)=>x(i)+','+y(v+n*fit.deviation)).join(' ')})),
-          selectedLine&&(!resolvedDrawn.length)&&h('line',{className:'equity-trace',stroke:'#0284c7',x1:x(selectedLine.start),y1:y(selectedLine.from.close),x2:x(selectedLine.end),y2:y(selectedLine.to.close)}),
-          resolvedDrawn.map(({idx,line:l})=>h('line',{key:'tl-'+idx,className:'equity-trace',stroke:'#0284c7',x1:x(l.start),y1:y(l.fromPrice),x2:x(l.end),y2:y(l.toPrice)})),
-          drawMode&&previewIndex>=0&&h('line',{className:'equity-trace',stroke:'#0284c7',strokeDasharray:'4 3',x1:x(previewIndex),y1:y(draftAnchor.price),x2:x(current),y2:y(bar.close)}),
+          showSR&&sr&&sr.resistances.map((lvl,i)=>h('line',{key:'res-'+i,x1:0,x2:640,y1:y(lvl.price),y2:y(lvl.price),stroke:'#ff7185',strokeDasharray:'5 4',className:'equity-trace'})),
+          showSR&&sr&&sr.supports.map((lvl,i)=>h('line',{key:'sup-'+i,x1:0,x2:640,y1:y(lvl.price),y2:y(lvl.price),stroke:'#48d6a7',strokeDasharray:'5 4',className:'equity-trace'})),
+          showFit&&line('sma20','#bba5ff',y),showFit&&line('sma50','#79c7f1',y),
+          showFit&&[0,-2,2].map(n=>h('polyline',{key:n,stroke:'#f6b55c',strokeDasharray:n?'2 5':'6 4',fill:'none',className:'equity-trace',points:fit.fit.map((v,i)=>x(i)+','+y(v+n*fit.deviation)).join(' ')})),
+          selectedLine&&(!resolvedDrawn.length)&&h('line',{className:'equity-trace',stroke:'#79c7f1',x1:x(selectedLine.start),y1:y(selectedLine.from.close),x2:x(selectedLine.end),y2:y(selectedLine.to.close)}),
+          resolvedDrawn.map(({idx,line:l})=>h('line',{key:'tl-'+idx,className:'equity-trace',stroke:'#79c7f1',x1:x(l.start),y1:y(l.fromPrice),x2:x(l.end),y2:y(l.toPrice)})),
+          drawMode&&previewIndex>=0&&h('line',{className:'equity-trace',stroke:'#79c7f1',strokeDasharray:'4 3',x1:x(previewIndex),y1:y(draftAnchor.price),x2:x(current),y2:y(bar.close)}),
           alerts.map(m=>{
             const start=data.findIndex(b=>b.date>=m.start);
-            return h('line',{key:m.id,className:'equity-trace',stroke:'#d97706',strokeDasharray:'4 3',x1:x(Math.max(0,start)),x2:x(alertIndex),y1:y(m.level),y2:y(m.level)});
+            return h('line',{key:m.id,className:'equity-trace',stroke:'#f6b55c',strokeDasharray:'4 3',x1:x(Math.max(0,start)),x2:x(alertIndex),y1:y(m.level),y2:y(m.level)});
           }),
-          alerts.length>0&&h('circle',{cx:x(alertIndex),cy:y(data[alertIndex].close),r:4,fill:'#d97706',stroke:'#ffffff'}),
+          alerts.length>0&&h('circle',{cx:x(alertIndex),cy:y(data[alertIndex].close),r:4,fill:'#f6b55c',stroke:'#ffffff'}),
           inspecting&&guide(160),
           inspecting&&h('line',{x1:0,x2:640,y1:y(bar.close),y2:y(bar.close),className:'cursor-line'})),
           showSR&&sr&&math.layoutBadges(sr.levels,l=>y(l.price)/160*100).map(({lvl,style},i)=>h('span',{key:'sr-tag-'+i,className:'sr-level-badge',
@@ -200,9 +200,9 @@
       volume&&showVol&&h('svg',{className:'equity-volume',viewBox:'0 0 640 40',preserveAspectRatio:'none',role:'img','aria-label':'Daily traded volume',onPointerMove:point,onPointerDown:point,onPointerLeave:endInspection,onPointerCancel:endInspection},data.map((b,i)=>Number.isFinite(b.volume)?h('rect',{key:b.date,x:x(i)-width/2,y:40-b.volume/maxVol*38,width,height:b.volume/maxVol*38,fill:b.close>=(b.open??data[i-1]?.close??b.close)?'#10b981':'#f43f5e'}):null),inspecting&&guide(40)),
       (showFit||showSR||resolvedDrawn.length>0)&&h('div',{className:'equity-legend'},
         showFit&&h(scope.React.Fragment,null,h('span',null,'SMA 20 '+fmt(bar.sma20)),h('span',null,'SMA 50 '+fmt(bar.sma50)),h('span',null,'Regression · R² '+fmt(fit.r2))),
-        showSR&&sr&&sr.resistances.length>0&&h('span',{style:{color:'#dc2626'}},'R: '+sr.resistances.map(l=>cu+fmt(l.price)).join(', ')),
-        showSR&&sr&&sr.supports.length>0&&h('span',{style:{color:'#059669'}},'S: '+sr.supports.map(l=>cu+fmt(l.price)).join(', ')),
-        resolvedDrawn.length>0&&h('span',{style:{color:'#0284c7'}},'Lines: '+resolvedDrawn.length+' (last '+fmt(resolvedDrawn.at(-1).line.slope)+'/bar)')),
+        showSR&&sr&&sr.resistances.length>0&&h('span',{style:{color:'#ff7185'}},'R: '+sr.resistances.map(l=>cu+fmt(l.price)).join(', ')),
+        showSR&&sr&&sr.supports.length>0&&h('span',{style:{color:'#48d6a7'}},'S: '+sr.supports.map(l=>cu+fmt(l.price)).join(', ')),
+        resolvedDrawn.length>0&&h('span',{style:{color:'#79c7f1'}},'Lines: '+resolvedDrawn.length+' (last '+fmt(resolvedDrawn.at(-1).line.slope)+'/bar)')),
       alerts.length>0&&h('aside',{className:'chart-signal','aria-label':'Confirmed pattern alert'},
         h('strong',null,'Confirmed pattern · '+signal.session),h('ul',null,alerts.map(m=>h('li',{key:m.id},m.name+' above ₹'+fmt(m.level)))),
         h('small',null,'Volume '+fmt(signal.volumeRatio)+'× the prior 20-session average')),
@@ -210,7 +210,7 @@
       showRsi&&h('div',{className:'equity-chart-grid'},
         h('svg',{className:'rsi-chart',viewBox:'0 0 640 80',preserveAspectRatio:'none',role:'img','aria-label':'RSI momentum with 30 and 70 reference lines',onPointerMove:point,onPointerDown:point,onPointerLeave:endInspection,onPointerCancel:endInspection},
           h('rect',{x:0,y:rsiY(70),width:640,height:rsiY(30)-rsiY(70),fill:'rgba(109, 40, 217, 0.06)'}),
-          [30,70].map(n=>horizontal(n,rsiY,'#94a3b8')),line('rsi','#6d28d9',rsiY),inspecting&&guide(80)),
+          [30,70].map(n=>horizontal(n,rsiY,'#94a3b8')),line('rsi','#bba5ff',rsiY),inspecting&&guide(80)),
         h('div',{className:'series-axis'},h('span',null,'70'),h('span',null,'30'))),
       showMacd&&h('div',{className:'equity-rsi-caption'},h('strong',null,'MACD · 12, 26, 9'),
         h('span',null,'MACD '+fmt(bar.macd)+' · Sig '+fmt(bar.macdSignal)+' · Hist '+fmt(bar.macdHist))),
@@ -222,8 +222,8 @@
             const y0=macdY(0),yv=macdY(b.macdHist);
             return h('rect',{key:b.date,x:x(i)-width/2,y:Math.min(y0,yv),width:Math.max(1.5,width),height:Math.max(1,Math.abs(yv-y0)),fill:b.macdHist>=0?'#10b981':'#f43f5e',opacity:.75});
           }),
-          line('macd','#0284c7',macdY),
-          line('macdSignal','#d97706',macdY),
+          line('macd','#79c7f1',macdY),
+          line('macdSignal','#f6b55c',macdY),
           inspecting&&guide(80)),
         h('div',{className:'series-axis'},h('span',null,fmt(macdMax)),h('span',null,'0'),h('span',null,fmt(-macdMax)))),
       h('div',{className:'equity-date-axis'},

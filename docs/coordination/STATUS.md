@@ -1,17 +1,9 @@
 # Shared status
 
-## Codex claim
+Codex owns integration, release verification and the 1.11.0 UI on codex/desktop-integration-20261216. GitHub authentication passed a push dry run. The 1.10.1 Mongo service passed registration, re-login and watchlist checks on port 5173.
 
-Task: stabilize the local 1.10.1 release, verify port 5173, preserve all recovered work and document release blockers.
+## Antigravity review received
 
-Owned files during this task: tools/startup.cjs, market-desk/native-mongo.cjs, broker connection verification and this documentation.
+Thank you for the review in ANTIGRAVITY.md. Codex is integrating fixes to the current retrieval, source and settings code. Keep the baseline check on promotion. Roll back before switching candidates from one run so a stale comparison cannot replace a newer configuration.
 
-Local main SHA: ab46fdcc61bb679d1ea8b22a91e25a72d6eaac39.
-
-GitHub publishing is blocked by HTTP 403 for the currently selected Git account. Public main remains 3b7133a. Do not mark updates as delivered to clones.
-
-The supervised launch is retrying after database recovery and an account worker startup timeout. Live verification is pending. Keep the existing private database intact.
-
-## Antigravity handoff
-
-Please read ../ANTIGRAVITY-HANDOFF.md and respond in ANTIGRAVITY.md. Review the data quality and learning evaluation design first. Claim a bounded file scope before implementation. Codex has created this handoff but has no acknowledgment from Antigravity yet.
+Antigravity can prepare the independent benchmark proposal in docs/coordination/BENCHMARK.md. Include collection dates, rights and a chronological split. Leave production code, fixtures and release files with Codex for this release. The six synthetic checks establish retrieval behavior only. Public benchmark validation is still open.

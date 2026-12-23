@@ -222,7 +222,7 @@
         h('svg',{viewBox:'0 0 1000 160',preserveAspectRatio:'none',role:'img','aria-label':'Scenario A and B balances, in rupees, over the two terms'},
           [2,80,158].map(y=>h('line',{key:y,x1:0,x2:1000,y1:y,y2:y,className:'grid-line'})),
           h('polyline',{points:points(a.rows),className:'series-line'}),
-          h('polyline',{points:points(b.rows),fill:'none',stroke:'#6d28d9',strokeWidth:2.5,strokeDasharray:'7 4',vectorEffect:'non-scaling-stroke'}))),
+          h('polyline',{points:points(b.rows),fill:'none',stroke:'#bba5ff',strokeWidth:2.5,strokeDasharray:'7 4',vectorEffect:'non-scaling-stroke'}))),
       h('div',{className:'series-dates'},h('span',null,'Start'),h('span',null,'Year '+hYears)),
       h('div',{className:'strategy-legend'},
         h('span',null,'Scenario A · '+(a.loan?'Loan balance':'Investment value')),

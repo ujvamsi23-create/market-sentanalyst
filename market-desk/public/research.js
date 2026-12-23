@@ -177,6 +177,17 @@ const Research=(()=>{
         if(message)setSaved(message);
       }catch(e){setError(e.message);}finally{setBusy(false);}
     }
+    function configSummary(s){
+      return s.limit+' sources · '+s.contextChars+' characters · '+s.promptFormat+' · temperature '+s.temperature;
+    }
+    async function pipelineAction(action,body={}){
+      setBusy(true);setError('');setSaved('');
+      try{
+        const pipeline=await request('learning/'+action,body);
+        setStatus(old=>({...old,pipeline}));
+        setSaved(action==='evaluate'?'Synthetic checks completed. Live answer quality is not measured by these checks.':action==='promote'?'Your retrieval configuration was updated.':'Previous retrieval configuration restored.');
+      }catch(e){setError(e.message);}finally{setBusy(false);}
+    }
     async function trainPreset(){
       setBusy(true);setError('');setSaved('');
       try{
@@ -230,6 +241,21 @@ const Research=(()=>{
           h('div',{className:'tools'},
             button('Update local preset',trainPreset,'ghost',{disabled:busy}),
             button('Reset learned data',()=>updateLearning({reset:true},'Cleared learned chat data.'),'ghost',{disabled:busy}))),
+        status.pipeline?.available&&h('details',{className:'learning-panel'},
+          h('summary',null,'Public evidence and retrieval tuning'),
+          h('p',null,(status.pipeline.dataset?.records||0)+' dated public records · dataset revision '+(status.pipeline.dataset?.revision||0)),
+          h('p',{className:'muted'},'Collection: '+(status.pipeline.collection?.state||'pending')+' · Last success '+at(status.pipeline.collection?.lastSuccessAt)),
+          h('p',{className:'muted'},'Evidence is collected locally. Configurations apply to your account. Synthetic checks measure retrieval and calculator fixtures. Live answer accuracy and investment outcomes remain unmeasured. Model weights stay unchanged.'),
+          h('p',null,(status.pipeline.active.runId?'Active candidate':'Baseline')+' · '+configSummary(status.pipeline.active.settings)),
+          h('div',{className:'tools'},
+            button('Evaluate retrieval candidates',()=>pipelineAction('evaluate'),'pill',{disabled:busy}),
+            status.pipeline.previous&&h('small',null,'Restore to '+configSummary(status.pipeline.previous.settings)),
+            status.pipeline.previous&&button('Restore previous configuration',()=>pipelineAction('rollback'),'pill',{disabled:busy})),
+          status.pipeline.latestRun&&h('div',null,
+            h('p',null,status.pipeline.latestRun.mode+' · Frozen synthetic holdout · '+status.pipeline.latestRun.holdoutVersion+' · baseline '+status.pipeline.latestRun.baseline.passed+'/'+status.pipeline.latestRun.baseline.total),
+            status.pipeline.latestRun.candidates.map((c,i)=>h('div',{key:i,className:'entry'},
+              h('p',null,'Candidate '+(i+1)+' · '+c.metrics.passed+'/'+c.metrics.total+' checks · '+configSummary(c.settings)),
+              status.pipeline.active.runId===status.pipeline.latestRun.id?h('strong',null,configSummary(c.settings)===configSummary(status.pipeline.active.settings)?'Active':'Restore the baseline to compare again'):button('Use candidate '+(i+1),()=>pipelineAction('promote',{runId:status.pipeline.latestRun.id,candidateIndex:i}),'pill',{disabled:busy||!c.eligible||status.pipeline.active?.runId===status.pipeline.latestRun.id}))))),
         notice(error||saved),
         h('div',{className:'tools'},
           h('button',{type:'submit',className:'btn',disabled:busy||!dirty},busy?'Saving…':'Save settings'),
@@ -360,6 +386,7 @@ const Research=(()=>{
           h('div',{className:'tools'},
             button(briefBusy?'Synthesizing…':'Refresh local analysis',refreshJarvisBrief,'btn',{disabled:briefBusy}),
             button(s.connected?'Local AI Connected':'Connect Local AI',ctx.open,'pill'))),
+        mb.coverage&&h('p',{className:'muted',role:'status'},Object.entries(mb.coverage).filter(([,v])=>v.pending||!v.available).map(([name,v])=>name+(v.available?' refreshing':' pending')).join(' · ')),
         nse&&h('p',{className:'muted'},(nse.source==='nse-live'?'NSE data':nse.source==='nse-cached'?'Cached NSE data':'Local market sample')+' · Checked '+at(nse.checkedAt)),
         nse&&h('div',{className:'nse-telemetry-strip'},
           h('div',{className:'nse-chip'},h('small',null,'India VIX'),h('strong',null,nse.indiaVix?nse.indiaVix.last+' ('+(nse.indiaVix.changePct>=0?'+':'')+nse.indiaVix.changePct+'%)':'Offline / Pending')),

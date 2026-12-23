@@ -9,11 +9,12 @@ const run=promisify(execFile);
 const DeskMath=require('./public/analytics.js');
 const {readJsonSync,writeJsonAtomicSync}=require('./json-cache.cjs');
 
-function createAutonomousDesk({services,localAI,nseInsights,usMarket,shortlistFn,patterns,marketContext,editions,learner,releaseStatus,warmFn,now=Date.now}={}){
+function createAutonomousDesk({services,localAI,nseInsights,usMarket,shortlistFn,patterns,marketContext,editions,learner,releaseStatus,warmFn,sourceTimeoutMs=6000,now=Date.now}={}){
   const cacheDir=()=>process.env.DESK_PRIVATE?path.join(process.env.DESK_PRIVATE,'public-cache'):null;
   const ledgerPath=()=>cacheDir()?path.join(cacheDir(),'agent-ledger.json'):null;
   const statePath=()=>cacheDir()?path.join(cacheDir(),'autonomous-state.json'):null;
   let running=false,lastTickAt=0,cachedState=null;
+  const sources=require('./bounded-sources.cjs').createBoundedSources({timeoutMs:sourceTimeoutMs,now});
 
   function readJson(file,fallback){
     return readJsonSync(file,fallback);
@@ -242,11 +243,11 @@ function createAutonomousDesk({services,localAI,nseInsights,usMarket,shortlistFn
 
   async function diagnose(){
     const [workers,ai,rel,shortData,nse]=await Promise.all([
-      inspectWorkers(),
-      localAI?localAI.details().catch(()=>({ready:false})):Promise.resolve({ready:false}),
-      releaseStatus?releaseStatus().catch(()=>({state:'unavailable'})):Promise.resolve({state:'unavailable'}),
-      typeof shortlistFn==='function'?shortlistFn().catch(()=>null):Promise.resolve(null),
-      nseInsights?nseInsights.insights().catch(()=>null):Promise.resolve(null)
+      sources.read('workers',inspectWorkers,{ok:false,services:{}}),
+      sources.read('ai',()=>localAI?.details(),{ready:false}),
+      sources.read('release',()=>releaseStatus?.(),{state:'unavailable'}),
+      sources.read('shortlist',()=>shortlistFn?.()),
+      sources.read('nse',()=>nseInsights?.insights())
     ]);
     const cacheFiles=cacheDir()&&fs.existsSync(cacheDir())?fs.readdirSync(cacheDir()).length:0;
     const learnerStats=null;
@@ -301,10 +302,10 @@ function createAutonomousDesk({services,localAI,nseInsights,usMarket,shortlistFn
 
   async function getMorningBrief({refresh=false,withAI=true}={}){
     const [nse,idxData,shortData,usData]=await Promise.all([
-      nseInsights?nseInsights.insights({refresh}).catch(()=>null):null,
-      marketContext?.indices?marketContext.indices().catch(()=>null):null,
-      typeof shortlistFn==='function'?shortlistFn().catch(()=>null):null,
-      usMarket?usMarket.indices().catch(()=>null):null
+      sources.read('nse',()=>nseInsights?.insights({refresh})),
+      sources.read('indices',()=>marketContext?.indices()),
+      sources.read('shortlist',()=>shortlistFn?.()),
+      sources.read('us',()=>usMarket?.indices())
     ]);
     const patStatus=patterns?patterns.status():null;
     const plan=buildMorningPlan({nse,idxData,shortData,patStatus,usData});
@@ -328,7 +329,7 @@ function createAutonomousDesk({services,localAI,nseInsights,usMarket,shortlistFn
       }catch{}
     }
     writeJson(statePath(),{plan,updatedAt:new Date(now()).toISOString()});
-    return {plan,nse,shortlist:shortData};
+    return {plan,nse,shortlist:shortData,coverage:sources.status()};
   }
 
   async function tick(){

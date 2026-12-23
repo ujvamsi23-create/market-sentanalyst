@@ -1,7 +1,7 @@
 'use strict';
 const Wire=(()=>{
   const h=React.createElement,{useState}=React;
-  const colors=['#3730a3','#0284c7','#15803d','#c2410c'];
+  const colors=['#ff8258','#79c7f1','#51d7aa','#ff916c'];
   const topics=['Policy and rates','Global markets','Corporate events','Market positioning'];
   const paths={
     Catalyst:'m13 2-8 12h6l-1 8 9-13h-7z',
@@ -154,15 +154,15 @@ const Wire=(()=>{
               yTicks.map(({pos},i)=>h('line',{key:'yg'+i,x1:0,x2:1000,y1:pos*1.9,y2:pos*1.9,className:'grid-line'})),
               dates.length>=8&&[0.25,0.5,0.75].map((f,i)=>h('line',{key:'xg'+i,x1:f*1000,x2:f*1000,y1:0,y2:190,className:'grid-line'})),
               h('line',{x1:0,x2:1000,y1:y(0),y2:y(0),stroke:'#94a3b8',strokeDasharray:'5 4',strokeWidth:1.2}),
-              reg&&h('polygon',{points:regBandPoints,fill:'#d97706',fillOpacity:.09}),
-              reg&&[-2,2].map(n=>h('polyline',{key:'rb'+n,points:reg.fit.map((v,i)=>x(i).toFixed(2)+','+y(v+n*reg.deviation).toFixed(2)).join(' '),fill:'none',stroke:'#d97706',strokeOpacity:.65,strokeDasharray:'3 5',strokeWidth:1.3})),
-              reg&&h('polyline',{points:reg.fit.map((v,i)=>x(i).toFixed(2)+','+y(v).toFixed(2)).join(' '),fill:'none',stroke:'#b45309',strokeDasharray:'7 4',strokeWidth:1.7}),
-              sr&&sr.resistances.map((l,i)=>h('line',{key:'sr-r'+i,x1:0,x2:1000,y1:y(l.pct),y2:y(l.pct),stroke:'#dc2626',strokeDasharray:'6 4',strokeWidth:1.4})),
-              sr&&sr.supports.map((l,i)=>h('line',{key:'sr-s'+i,x1:0,x2:1000,y1:y(l.pct),y2:y(l.pct),stroke:'#059669',strokeDasharray:'6 4',strokeWidth:1.4})),
+              reg&&h('polygon',{points:regBandPoints,fill:'#f6b55c',fillOpacity:.09}),
+              reg&&[-2,2].map(n=>h('polyline',{key:'rb'+n,points:reg.fit.map((v,i)=>x(i).toFixed(2)+','+y(v+n*reg.deviation).toFixed(2)).join(' '),fill:'none',stroke:'#f6b55c',strokeOpacity:.65,strokeDasharray:'3 5',strokeWidth:1.3})),
+              reg&&h('polyline',{points:reg.fit.map((v,i)=>x(i).toFixed(2)+','+y(v).toFixed(2)).join(' '),fill:'none',stroke:'#ff9967',strokeDasharray:'7 4',strokeWidth:1.7}),
+              sr&&sr.resistances.map((l,i)=>h('line',{key:'sr-r'+i,x1:0,x2:1000,y1:y(l.pct),y2:y(l.pct),stroke:'#ff7185',strokeDasharray:'6 4',strokeWidth:1.4})),
+              sr&&sr.supports.map((l,i)=>h('line',{key:'sr-s'+i,x1:0,x2:1000,y1:y(l.pct),y2:y(l.pct),stroke:'#48d6a7',strokeDasharray:'6 4',strokeWidth:1.4})),
               h('polygon',{points:'0,'+y(0).toFixed(2)+' '+series[focusIdx].map((p,j)=>x(j).toFixed(2)+','+y(p).toFixed(2)).join(' ')+' 1000,'+y(0).toFixed(2),fill:'url(#'+gid+')'}),
               series.map((s,i)=>h('polyline',{key:'s'+i,points:s.map((p,j)=>x(j).toFixed(2)+','+y(p).toFixed(2)).join(' '),fill:'none',stroke:colors[i],strokeWidth:i===focusIdx?2.6:2.1,strokeLinejoin:'round'})),
-              resolvedLines.map(({idx,line:l})=>h('line',{key:'btl'+idx,x1:x(l.start),y1:y(l.fromPrice),x2:x(l.end),y2:y(l.toPrice),stroke:'#0284c7',strokeWidth:2})),
-              ui.draw&&previewIdx>=0&&h('line',{x1:x(previewIdx),y1:y(ui.draft.price),x2:x(active),y2:y(series[focusIdx]?.[active]??0),stroke:'#0284c7',strokeDasharray:'4 4',strokeWidth:1.8}),
+              resolvedLines.map(({idx,line:l})=>h('line',{key:'btl'+idx,x1:x(l.start),y1:y(l.fromPrice),x2:x(l.end),y2:y(l.toPrice),stroke:'#79c7f1',strokeWidth:2})),
+              ui.draw&&previewIdx>=0&&h('line',{x1:x(previewIdx),y1:y(ui.draft.price),x2:x(active),y2:y(series[focusIdx]?.[active]??0),stroke:'#79c7f1',strokeDasharray:'4 4',strokeWidth:1.8}),
               ui.hover!=null&&h('line',{x1:x(active),x2:x(active),y1:0,y2:190,className:'cursor-line'})),
             sr&&math&&math.layoutBadges(sr.levels,l=>y(l.pct)/1.9).map(({lvl:l,style},i)=>h('span',{key:'bsr'+i,className:'sr-level-badge','data-kind':l.kind,style},
               (l.kind==='resistance'?'R ':'S ')+signed(l.pct))),
@@ -194,7 +194,7 @@ const Wire=(()=>{
             h('svg',{viewBox:'0 0 1000 76',preserveAspectRatio:'none','aria-label':'RSI 14 momentum'},
               h('rect',{x:0,y:rsiY(70),width:1000,height:rsiY(30)-rsiY(70),fill:'rgba(109, 40, 217, 0.06)'}),
               [70,50,30].map(lvl=>h('line',{key:lvl,x1:0,x2:1000,y1:rsiY(lvl),y2:rsiY(lvl),stroke:lvl===50?'#cbd5e1':'#94a3b8',strokeDasharray:lvl===50?'2 4':'4 4'})),
-              h('polyline',{points:subPoly('rsi',rsiY),fill:'none',stroke:'#6d28d9',strokeWidth:1.7}),
+              h('polyline',{points:subPoly('rsi',rsiY),fill:'none',stroke:'#bba5ff',strokeWidth:1.7}),
               ui.hover!=null&&h('line',{x1:x(active),x2:x(active),y1:0,y2:76,className:'cursor-line'}))),
           ui.showRsi&&h('div',{className:'price-history-subscale','aria-hidden':true},h('span',null,'70'),h('span',null,'30')),
           ui.showMacd&&h('div',{className:'price-history-subpane',onPointerMove:handleMove,onClick:handleClick},
@@ -207,8 +207,8 @@ const Wire=(()=>{
                 const y0=macdY(0),yv=macdY(b.macdHist);
                 return h('rect',{key:dates[i],x:x(i)-barW/2,y:Math.min(y0,yv),width:barW,height:Math.max(1,Math.abs(yv-y0)),fill:b.macdHist>=0?'#10b981':'#f43f5e',opacity:.75});
               }),
-              h('polyline',{points:subPoly('macd',macdY),fill:'none',stroke:'#0284c7',strokeWidth:1.6}),
-              h('polyline',{points:subPoly('macdSignal',macdY),fill:'none',stroke:'#d97706',strokeWidth:1.4}),
+              h('polyline',{points:subPoly('macd',macdY),fill:'none',stroke:'#79c7f1',strokeWidth:1.6}),
+              h('polyline',{points:subPoly('macdSignal',macdY),fill:'none',stroke:'#f6b55c',strokeWidth:1.4}),
               ui.hover!=null&&h('line',{x1:x(active),x2:x(active),y1:0,y2:80,className:'cursor-line'}))),
           ui.showMacd&&h('div',{className:'price-history-subscale','aria-hidden':true},h('span',null,fmtNum(macdMax)),h('span',null,'0'),h('span',null,fmtNum(-macdMax))),
           h('div',{className:'price-history-dates','aria-hidden':true},dTicks.map((d,i)=>h('span',{key:i},day(d))))),

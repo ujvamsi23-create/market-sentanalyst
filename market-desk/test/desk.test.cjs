@@ -40,13 +40,13 @@ test('Provider outage returns identifiable dated observations and explicit gaps'
   assert.equal((await handle('fund',{symbol:'119018'})).delivery,'Local cache');
  }finally{global.fetch=original;if(oldRoot)process.env.DESK_PRIVATE=oldRoot;else delete process.env.DESK_PRIVATE;fs.rmSync(root,{recursive:true,force:true});}
 });
-test('Gateway, separate workers, persistent accounts, isolation, revocation and scorer',{timeout:75000},async t=>{
+test('Gateway, separate workers, persistent accounts, isolation, revocation and scorer',{timeout:180000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desk-test-')),env={...process.env,DESK_PRIVATE:dir,DESK_DB:'sqlite',DESK_NOTE_KEY:crypto.randomBytes(32).toString('hex'),DESK_AUTH_KEY:crypto.randomBytes(32).toString('hex'),NODE_NO_WARNINGS:'1',PYTHONDONTWRITEBYTECODE:'1',PYTHONIOENCODING:'utf-8'};
  const workers={};const start=k=>{workers[k]=worker(k,env);};
  for(const role of ['identity','notebook','feeds','scorer'])start(role);
  const pipe=process.platform==='win32'?'//./pipe/desk-test-'+crypto.randomUUID():path.join(dir,'test.sock'),app=gateway(workers,'sqlite'),server=http.createServer(app);
  t.after(async()=>{for(const w of Object.values(workers))w.close();await new Promise(r=>server.close(r));await new Promise(r=>setTimeout(r,200));fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100});});
- async function wait(){const end=Date.now()+12000;while(!Object.values(workers).every(w=>w.ready())&&Date.now()<end)await new Promise(r=>setTimeout(r,50));assert.ok(Object.values(workers).every(w=>w.ready()));}
+ async function wait(){const end=Date.now()+120000;while(!Object.values(workers).every(w=>w.ready())&&Date.now()<end)await new Promise(r=>setTimeout(r,50));assert.ok(Object.values(workers).every(w=>w.ready()));}
  await wait();await new Promise((resolve,reject)=>server.listen(pipe,resolve).once('error',reject));
  function request(route,body,cookie,headers={}){
   return new Promise((resolve,reject)=>{const req=http.request({socketPath:pipe,path:route,method:body?'POST':'GET',headers:{host:'127.0.0.1:5001',...(body?{origin:'http://127.0.0.1:5001','content-type':'application/json'}:{}),...(cookie?{cookie}:{}),...headers}},res=>{

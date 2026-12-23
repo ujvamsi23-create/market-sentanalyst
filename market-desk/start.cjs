@@ -3,6 +3,7 @@ process.env.POWERSHELL_TELEMETRY_OPTOUT='1';
 process.env.DOTNET_CLI_TELEMETRY_OPTOUT='1';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {gateway}=require('./gateway.cjs'),{worker}=require('./workers.cjs');
+const {waitForWorkers}=require('./worker-readiness.cjs');
 const privateDir=path.resolve(process.env.DESK_PRIVATE||path.join(process.env.LOCALAPPDATA||os.homedir(),'IndianMarketDesk'));
 process.env.DESK_PRIVATE=privateDir;
 const settingsPath=path.join(privateDir,'settings.json');
@@ -66,16 +67,22 @@ async function main(){
  Object.assign(base,{DESK_PRIVATE:privateDir,DESK_DB:mode,DESK_MONGO_PORT:String(cfg.mongoPort),PYTHONIOENCODING:'utf-8',PYTHONDONTWRITEBYTECODE:'1',NODE_NO_WARNINGS:'1'});
  const services={};
  const close=()=>Object.values(services).forEach(s=>s.close());
- let stopping=false;const stop=async()=>{if(stopping)return;stopping=true;close();try{await stopMongo();}finally{process.exit(0);}};
- process.on('exit',close);process.on('SIGINT',stop);process.on('SIGTERM',stop);
+ let stopping=false;const stop=async(exitCode=0)=>{if(stopping)return;stopping=true;close();try{await stopMongo();}finally{process.exit(exitCode);}};
+ const stopOnSignal=()=>stop();
+ process.on('exit',close);process.on('SIGINT',stopOnSignal);process.on('SIGTERM',stopOnSignal);
  if(process.send){
   if(!process.connected)return stop();
-  process.on('disconnect',stop);
+  process.on('disconnect',stopOnSignal);
  }
- for(const name of ['identity','notebook','feeds','scorer'])services[name]=worker(name,{...base,...(['identity','notebook'].includes(name)?{DESK_DB_PASSWORD:cfg[name]}:{}),...(name==='identity'?{DESK_AUTH_KEY:authKey}:{}),...(name==='notebook'?{DESK_NOTE_KEY:cfg.noteKey}:{})});
- const deadline=Date.now()+30000;
- while(Object.values(services).some(s=>!s.ready())&&Date.now()<deadline)await new Promise(r=>setTimeout(r,100));
- const checks=Object.fromEntries(await Promise.all(Object.entries(services).map(async([k,s])=>[k,await s.call('health')])));
+ let checks;
+ try{
+  for(const name of ['identity','notebook','feeds','scorer'])services[name]=worker(name,{...base,...(['identity','notebook'].includes(name)?{DESK_DB_PASSWORD:cfg[name]}:{}),...(name==='identity'?{DESK_AUTH_KEY:authKey}:{}),...(name==='notebook'?{DESK_NOTE_KEY:cfg.noteKey}:{})});
+  await waitForWorkers(services);
+  checks=Object.fromEntries(await Promise.all(Object.entries(services).map(async([k,s])=>[k,await s.call('health')])));
+ }catch(error){
+  console.error(error.message);
+  return stop(1);
+ }
  const learningKey=crypto.createHmac('sha256',Buffer.from(cfg.noteKey,'hex')).update('parallax/chat-learning/v1').digest();
  const app=gateway(services,mode,require('./services.cjs').notebookCipher(learningKey));
  let updateRequest;

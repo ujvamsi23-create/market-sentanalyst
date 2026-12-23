@@ -1,5 +1,6 @@
 'use strict';
 const express=require('express'),fs=require('node:fs'),path=require('node:path');
+const {createHash}=require('node:crypto');
 const legacy=path.resolve(__dirname,'../stock-research'),assets=path.join(__dirname,'public');
 function gateway(services,mode,learningCipher){
  const app=express();app.disable('x-powered-by');
@@ -8,6 +9,79 @@ function gateway(services,mode,learningCipher){
  const publicAI=Symbol('public morning research');
  const {createResearchSessions,clock}=require('./gemini.cjs');
  const {createMorningFeed,macroHeadlines,headlines}=require('./research-news.cjs');
+ const marketContext=require('./market-context.cjs');
+ const {createLearningPipeline}=require('./learning-pipeline.cjs');
+ const collectionSources=require('./bounded-sources.cjs').createBoundedSources();
+ const pipelineRoot=process.env.DESK_PRIVATE&&path.join(process.env.DESK_PRIVATE,'market-learning');
+ const evidenceDirectory=pipelineRoot&&path.join(pipelineRoot,'public');
+ const accountPipelines=new Map();
+ const collectedSourceVersion={};
+ let publicPipeline, pipelineRunning=false, collecting=false;
+ let collection={state:'waiting',lastAttemptAt:null,lastSuccessAt:null,nextRetryAt:null};
+ function accountPipeline(user){
+  if(!pipelineRoot)return null;
+  const key=createHash('sha256').update(user).digest('hex');
+  if(!accountPipelines.has(key)){
+   if(accountPipelines.size>=32)accountPipelines.delete(accountPipelines.keys().next().value);
+   accountPipelines.set(key,createLearningPipeline({directory:path.join(pipelineRoot,'accounts',key),evidenceDirectory}));
+  }
+  return accountPipelines.get(key);
+ }
+ async function learningStatus(user){
+  if(!pipelineRoot)return {available:false};
+  try{return {available:true,...await accountPipeline(user).status(),collection};}
+  catch{return {available:false,collection,error:'The local evidence store is unavailable.'};}
+ }
+ async function collectPublicEvidence(){
+  const now=Date.now(), day=clock(now).day;
+  if(!pipelineRoot||collecting||Date.parse(collection.nextRetryAt)>now)return;
+  collecting=true;
+  collection={...collection,state:'collecting',lastAttemptAt:new Date(now).toISOString()};
+  let available=false, partial=false;
+  try{
+   publicPipeline||=createLearningPipeline({directory:evidenceDirectory});
+   const [indexFeed,newsFeed]=await Promise.all([
+    collectionSources.read('indices',async()=>({value:await marketContext.indices(),completedAt:new Date().toISOString()})),
+    collectionSources.read('news',async()=>({value:await headlines(),completedAt:new Date().toISOString()}))
+   ]);
+   const market=indexFeed?.completedAt!==collectedSourceVersion.indices?indexFeed?.value:null;
+   const news=newsFeed?.completedAt!==collectedSourceVersion.news?newsFeed?.value:null;
+   const fetchedAt=indexFeed?.completedAt;
+   const quotes=(market?.indices||[]).filter(row=>row.synthetic===false&&
+    row.delivery?.startsWith('Public provider')&&Number.isFinite(row.price)&&row.currency==='INR')
+    .map(row=>({provider:'Yahoo Finance',instrument:'INDEX:'+row.symbol,
+     url:row.url,observedAt:row.asOf,fetchedAt,currency:'INR',kind:'quote',simulated:false,
+     adjustmentPolicy:'Provider daily close field, latest session may be provisional',
+     usageRights:'Local factual reference only; provider redistribution and training rights unverified',
+     content:row.name+' index level '+row.price+' points on '+row.asOf+' (latest session may be provisional).'}));
+   const articles=(news?.items||[]).slice(0,15).flatMap(row=>{
+    if(typeof row.title!=='string'||!row.title.trim()||typeof row.publisher!=='string'||row.publisher.length>60||
+       !/^https:\/\/news\.google\.com\//.test(row.url)||!Number.isFinite(Date.parse(row.published))||
+       !Number.isFinite(news.fetchedAt))return [];
+    const instrument=/\b(?:bank\s*nifty|nifty\s*bank)\b/i.test(row.title)?'INDEX:BANKNIFTY':
+     /\bnifty\b/i.test(row.title)?'INDEX:NIFTY':null;
+    if(!instrument)return [];
+    return [{provider:'Google News RSS · '+(row.publisher||'Unknown publisher'),instrument,url:row.url,
+     observedAt:new Date(row.published).toISOString(),publishedAt:new Date(row.published).toISOString(),
+     fetchedAt:new Date(news.fetchedAt).toISOString(),currency:'INR',kind:'news',simulated:false,
+     adjustmentPolicy:'Not applicable to headlines',usageRights:'RSS headline and reference only; redistribution and training rights unverified',
+     content:row.title.trim().slice(0,400)}];
+   });
+   const results=await Promise.allSettled([...quotes,...articles].map(record=>publicPipeline.ingest([record])));
+   available=results.some(result=>result.status==='fulfilled');
+   partial=quotes.length<2||!news?.fetchedAt||results.some(result=>result.status==='rejected');
+   if(market&&results.slice(0,quotes.length).every(result=>result.status==='fulfilled'))collectedSourceVersion.indices=fetchedAt;
+   if(news&&results.slice(quotes.length).every(result=>result.status==='fulfilled'))collectedSourceVersion.news=newsFeed.completedAt;
+  }catch{}
+  finally{
+   const afterClose=Date.parse(day+'T16:15:00+05:30');
+   const nextDaily=afterClose>Date.now()?afterClose:afterClose+86400000;
+   collection={...collection,state:available?(partial?'partial':'ready'):'retrying',
+    lastSuccessAt:available?new Date().toISOString():collection.lastSuccessAt,
+    nextRetryAt:new Date(partial||!available?Date.now()+60*60000:nextDaily).toISOString()};
+   collecting=false;
+  }
+ }
  const editions=require('./public-editions.cjs').createPublicEditions(process.env.DESK_PRIVATE&&path.join(process.env.DESK_PRIVATE,'public-cache'));
  const {tick:tickMorning,opening:openingDigest}=createMorningFeed(headlines,Date.now,editions);
  const research=createResearchSessions({
@@ -34,7 +108,7 @@ function gateway(services,mode,learningCipher){
   const day=clock(Date.now()).day;
   return {day,edition:editions.read(day,'edition'),patternReport:editions.read(day,'patternReport'),
    ...research.status(publicAI),...status,connected:status.ready,auto:true,geminiModels,
-   ...(user?{learning:learner.status(user.username)}:{})};
+   ...(user?{learning:learner.status(user.username),pipeline:await learningStatus(user.username)}:{})};
  }
  const {createReleaseMonitor,inspectVcs,createCheckpoint}=require('./release-status.cjs');
  const releaseStatus=createReleaseMonitor();
@@ -65,7 +139,7 @@ function gateway(services,mode,learningCipher){
  let autonomous=null;
  let advanceRunning=false,training=false,repairing=false;
  const updateGate=require('./update-gate.cjs').createUpdateGate({jobsIdle:async()=>{
-  if(training||repairing||advanceRunning||patterns.busy()||localAI.busy()||equityResearchBusy(services)||
+  if(training||repairing||advanceRunning||pipelineRunning||collecting||patterns.busy()||localAI.busy()||equityResearchBusy(services)||
     fundComparison.status().busy||passiveFunds.status().busy||optionsChain.busy()||autonomous?.busy())return false;
   const status=await services.scorer.call('status');
   return status?.job?.running===false;
@@ -78,7 +152,7 @@ function gateway(services,mode,learningCipher){
   try{
    directory.refresh();fundComparison.tick();passiveFunds.tick();warmEquityResearch(services);
    const scan=patterns.status();
-   await Promise.allSettled([tickMorning(),modelSession().then(status=>status.ready&&research.tick(scan)),autonomous?.tick()]);
+   await Promise.allSettled([tickMorning(),modelSession().then(status=>status.ready&&research.tick(scan)),autonomous?.tick(),collectPublicEvidence()]);
   }finally{advanceRunning=false;}
  };
  const schedule=setInterval(advance,30000);schedule.unref();
@@ -155,7 +229,7 @@ function gateway(services,mode,learningCipher){
   announcements:require('./research-news.cjs').announcements,
   indices:require('./market-context.cjs').indices,
   archive:()=>editions.read(clock(Date.now()).day,'news')?.items||[],
-  learner,nseInsights,usMarket,
+  learner,nseInsights,usMarket,evidenceLearning:accountPipeline,
   optionsSetup:sym=>autonomous.recommendOptions({symbol:sym,askAI:false})
  });
  app.post('/api/ai/chat',api(async(req,res)=>{
@@ -172,8 +246,35 @@ function gateway(services,mode,learningCipher){
   const learning=learner.configure(req.user.username,req.body||{});
   res.json({learning});
  }));
+ app.get('/api/ai/learning/status',api(async(req,res)=>res.json(await learningStatus(req.user.username))));
+ for(const action of ['evaluate','promote','rollback'])app.post('/api/ai/learning/'+action,api(async(req,res)=>{
+  const pipeline=accountPipeline(req.user.username);
+  if(!pipeline)throw Object.assign(Error('The local evidence store is unavailable.'),{status:503});
+  if(pipelineRunning||training||repairing)throw Object.assign(Error('Local learning work is in progress.'),{status:429});
+  pipelineRunning=true;
+  try{
+   if(action==='evaluate')await pipeline.evaluate();
+   else if(action==='promote'){
+    const {runId,candidateIndex}=req.body||{};
+    if(typeof runId!=='string'||!/^[a-f0-9]{64}$/.test(runId)||!Number.isSafeInteger(candidateIndex))
+     throw Object.assign(Error('Choose a valid evaluated candidate.'),{status:400});
+    try{await pipeline.promote(runId,candidateIndex);}
+    catch(error){
+     if(error.message.startsWith('Candidate has no eligible'))error.status=409;
+     throw error;
+    }
+   }else{
+    try{await pipeline.rollback();}
+    catch(error){
+     if(error.message==='No previous learning configuration')error.status=409;
+     throw error;
+    }
+   }
+   res.json(await learningStatus(req.user.username));
+  }finally{pipelineRunning=false;}
+ }));
  app.post('/api/ai/learning/train',api(async(req,res)=>{
-  if(training||repairing||localAI.busy()||autonomous?.busy())throw Object.assign(Error('Local AI or background tasks are busy. Try again shortly.'),{status:429});
+  if(training||repairing||pipelineRunning||localAI.busy()||autonomous?.busy())throw Object.assign(Error('Local AI or background tasks are busy. Try again shortly.'),{status:429});
   training=true;
   try{
    const {runSelfTrain}=require('../tools/self-train.cjs');

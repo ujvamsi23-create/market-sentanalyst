@@ -89,6 +89,10 @@ test('Model settings validate bounds, switch installed models and forward infere
   assert.equal(payload.model,'qwen3.5:9b');
   assert.equal(payload.keep_alive,'15m');
   assert.deepEqual(payload.options,{num_ctx:16384,num_predict:1200,temperature:0.3,top_p:0.85,repeat_penalty:1.08});
+  await ai.generate({model:updated.model,abort:new AbortController(),temperature:0},'Promoted session');
+  assert.equal(JSON.parse(calls.at(-1)[1].body).options.temperature,0);
+  await ai.generate({model:updated.model,abort:new AbortController(),temperature:2},'Out of bounds');
+  assert.equal(JSON.parse(calls.at(-1)[1].body).options.temperature,0.3);
   gib=11.5;
   await ai.generate({model:updated.model,abort:new AbortController()},'Check');
   assert.equal(JSON.parse(calls.at(-1)[1].body).keep_alive,0);

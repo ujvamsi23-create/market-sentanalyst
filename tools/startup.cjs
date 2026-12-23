@@ -256,7 +256,7 @@ async function supervise({config=read(configFile),canonical=repo}={}) {
       }
       if (child) {
         status(updateInProgress?'updating':'starting',updateInProgress?'Waiting for the idle gateway to stop.':'Waiting for the gateway and service workers.');
-        if (gatewayPid && Date.now()-startupAt>300000 && ++unhealthy === 5) {
+        if (gatewayPid && Date.now()-startupAt>480000 && ++unhealthy === 5) {
           report('Gateway health checks failed repeatedly. Restarting the supervised launch.');
           if (child.connected) child.disconnect();
         }

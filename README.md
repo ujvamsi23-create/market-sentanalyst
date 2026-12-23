@@ -127,3 +127,11 @@ The 1.7 launcher can already stage and serve newer application releases. To also
 `node tools/release.cjs --check` prepares a tested version without starting the app. GitHub Actions runs repository checks on pushes and pull requests. To publish a numbered release, update the version in `market-desk/package.json` and `package-lock.json`, write user-facing highlights in `market-desk/release-notes.json`, and push the commit to `main`. Updates without a version change use commit subjects as their highlights. Users keep their own local data directory across releases. First-time installers need network access to obtain the repository and dependencies.
 
 The checkout contains the application, public market observations, tests and rulebook. Passwords, session records, encryption keys, cache files and personal notebooks stay on the device. See [local storage and backup instructions](market-desk/README.md).
+
+## Public evidence and retrieval evaluation
+
+Open AI desk, choose the local model settings button, then expand Public evidence and retrieval tuning. The desk collects dated public index observations and headline references locally. Source gaps are displayed. Evaluate retrieval candidates runs a frozen synthetic fixture set. Activate a qualifying candidate for your account or restore the previous configuration. These scores are retrieval/calculator checks, not measured live LLM accuracy or trading performance. Base-model weights are unchanged. Private chats remain in per-account learning storage and are excluded from the public dataset.
+
+For a separate local inference experiment, run `node tools/evaluate-learning.cjs --directory <private-evaluation-folder> --model <installed-Ollama-model>`. This uses loopback Ollama, a bounded daily inference budget, and synthetic cases. Results stay in the selected folder. It does not change the active application configuration.
+
+Codex and Antigravity coordinate through [the shared request](docs/coordination/CURRENT-REQUEST.md) and [response file](docs/coordination/ANTIGRAVITY.md). Read current file claims before changing source.
