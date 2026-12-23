@@ -175,7 +175,7 @@
             dates.slice(1,-1).map((date,i)=>h('line',{key:i,x1:(i+1)*250,x2:(i+1)*250,y1:0,y2:180,className:'grid-line'})),
             reg&&h('polygon',{points:regBandPoints,fill:'#f6b55c',fillOpacity:.09}),
             reg&&[-2,2].map(n=>h('polyline',{key:'band'+n,points:reg.fit.map((v,i)=>x(i).toFixed(2)+','+y(v+n*reg.deviation).toFixed(2)).join(' '),fill:'none',stroke:'#f6b55c',strokeOpacity:.65,strokeDasharray:'3 5',strokeWidth:1.3})),
-            reg&&h('polyline',{points:reg.fit.map((v,i)=>x(i).toFixed(2)+','+y(v).toFixed(2)).join(' '),fill:'none',stroke:'#ff9967',strokeDasharray:'7 4',strokeWidth:1.7}),
+            reg&&h('polyline',{points:reg.fit.map((v,i)=>x(i).toFixed(2)+','+y(v).toFixed(2)).join(' '),fill:'none',stroke:'#ff6b4a',strokeDasharray:'7 4',strokeWidth:1.7}),
             sr&&sr.resistances.map((lvl,i)=>h('line',{key:'r'+i,x1:0,x2:1000,y1:y(lvl.price),y2:y(lvl.price),stroke:'#ff7185',strokeDasharray:'6 4',strokeWidth:1.4})),
             sr&&sr.supports.map((lvl,i)=>h('line',{key:'s'+i,x1:0,x2:1000,y1:y(lvl.price),y2:y(lvl.price),stroke:'#48d6a7',strokeDasharray:'6 4',strokeWidth:1.4})),
             h('polygon',{points:'0,180 '+paths+' 1000,180',fill:'url(#'+gradientId+')'}),h('polyline',{points:paths,className:'series-line'}),
@@ -197,7 +197,7 @@
           h('div',{className:'price-history-subhead'},h('strong',null,'RSI (14)'),h('span',{className:point.rsi>=70?'negative':point.rsi<=30?'positive':undefined},Number.isFinite(point.rsi)?point.rsi.toFixed(1):'—')),
           h('svg',{viewBox:'0 0 1000 76',preserveAspectRatio:'none','aria-label':'RSI 14 momentum oscillator'},
             h('rect',{x:0,y:rsiY(70),width:1000,height:rsiY(30)-rsiY(70),fill:'rgba(109, 40, 217, 0.06)'}),
-            [70,50,30].map(lvl=>h('line',{key:lvl,x1:0,x2:1000,y1:rsiY(lvl),y2:rsiY(lvl),stroke:lvl===50?'#cbd5e1':'#94a3b8',strokeDasharray:lvl===50?'2 4':'4 4'})),
+            [70,50,30].map(lvl=>h('line',{key:lvl,x1:0,x2:1000,y1:rsiY(lvl),y2:rsiY(lvl),stroke:lvl===50?'#2b3547':'#445269',strokeDasharray:lvl===50?'2 4':'4 4'})),
             h('polyline',{points:polylinePoints('rsi',rsiY),fill:'none',stroke:'#bba5ff',strokeWidth:1.7}),
             picked!=null&&h('line',{x1:x(active),x2:x(active),y1:0,y2:76,className:'cursor-line'}))),
         showRsi&&h('div',{className:'price-history-subscale','aria-hidden':true},h('span',null,'70'),h('span',null,'30')),
@@ -205,7 +205,7 @@
           h('div',{className:'price-history-subhead'},h('strong',null,'MACD (12, 26, 9)'),
             h('span',null,'M '+fmtNum(point.macd)+' · S '+fmtNum(point.macdSignal)+' · H '+fmtNum(point.macdHist))),
           h('svg',{viewBox:'0 0 1000 80',preserveAspectRatio:'none','aria-label':'MACD oscillator and histogram'},
-            h('line',{x1:0,x2:1000,y1:macdY(0),y2:macdY(0),stroke:'#cbd5e1',strokeDasharray:'3 3'}),
+            h('line',{x1:0,x2:1000,y1:macdY(0),y2:macdY(0),stroke:'#2b3547',strokeDasharray:'3 3'}),
             data.map((b,i)=>{
               if(!Number.isFinite(b.macdHist))return null;
               const y0=macdY(0),yv=macdY(b.macdHist);

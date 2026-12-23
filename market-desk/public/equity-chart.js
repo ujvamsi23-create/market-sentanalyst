@@ -159,7 +159,7 @@
           !candleMode&&h('defs',null,h('linearGradient',{id:gradientId,x1:'0%',y1:'0%',x2:'0%',y2:'100%'},
             h('stop',{offset:'0%',stopColor:trendColor,stopOpacity:.36}),h('stop',{offset:'100%',stopColor:trendColor,stopOpacity:.03}))),
           ticks.map(i=>h('line',{key:i,x1:x(i),x2:x(i),y1:0,y2:160,className:'equity-time-grid'})),
-          [low,(low+high)/2,high].map((v,i)=>horizontal(v,y,'#e2e8f0','grid-'+i)),
+          [low,(low+high)/2,high].map((v,i)=>horizontal(v,y,'#1e2532','grid-'+i)),
           candleMode?line('close','#b5c3ce',y):
             h(scope.React.Fragment,null,
               h('polygon',{className:'equity-area-fill',points:x(0)+',160 '+closes+' '+x(size-1)+',160',style:{fill:'url(#'+gradientId+')'}}),
@@ -181,7 +181,7 @@
             const start=data.findIndex(b=>b.date>=m.start);
             return h('line',{key:m.id,className:'equity-trace',stroke:'#f6b55c',strokeDasharray:'4 3',x1:x(Math.max(0,start)),x2:x(alertIndex),y1:y(m.level),y2:y(m.level)});
           }),
-          alerts.length>0&&h('circle',{cx:x(alertIndex),cy:y(data[alertIndex].close),r:4,fill:'#f6b55c',stroke:'#ffffff'}),
+          alerts.length>0&&h('circle',{cx:x(alertIndex),cy:y(data[alertIndex].close),r:4,fill:'#f6b55c',stroke:'#0e1219'}),
           inspecting&&guide(160),
           inspecting&&h('line',{x1:0,x2:640,y1:y(bar.close),y2:y(bar.close),className:'cursor-line'})),
           showSR&&sr&&math.layoutBadges(sr.levels,l=>y(l.price)/160*100).map(({lvl,style},i)=>h('span',{key:'sr-tag-'+i,className:'sr-level-badge',
@@ -210,13 +210,13 @@
       showRsi&&h('div',{className:'equity-chart-grid'},
         h('svg',{className:'rsi-chart',viewBox:'0 0 640 80',preserveAspectRatio:'none',role:'img','aria-label':'RSI momentum with 30 and 70 reference lines',onPointerMove:point,onPointerDown:point,onPointerLeave:endInspection,onPointerCancel:endInspection},
           h('rect',{x:0,y:rsiY(70),width:640,height:rsiY(30)-rsiY(70),fill:'rgba(109, 40, 217, 0.06)'}),
-          [30,70].map(n=>horizontal(n,rsiY,'#94a3b8')),line('rsi','#bba5ff',rsiY),inspecting&&guide(80)),
+          [30,70].map(n=>horizontal(n,rsiY,'#445269')),line('rsi','#bba5ff',rsiY),inspecting&&guide(80)),
         h('div',{className:'series-axis'},h('span',null,'70'),h('span',null,'30'))),
       showMacd&&h('div',{className:'equity-rsi-caption'},h('strong',null,'MACD · 12, 26, 9'),
         h('span',null,'MACD '+fmt(bar.macd)+' · Sig '+fmt(bar.macdSignal)+' · Hist '+fmt(bar.macdHist))),
       showMacd&&h('div',{className:'equity-chart-grid'},
         h('svg',{className:'rsi-chart macd-chart',viewBox:'0 0 640 80',preserveAspectRatio:'none',role:'img','aria-label':'MACD oscillator and histogram',onPointerMove:point,onPointerDown:point,onPointerLeave:endInspection,onPointerCancel:endInspection},
-          h('line',{x1:0,x2:640,y1:macdY(0),y2:macdY(0),stroke:'#cbd5e1',strokeDasharray:'3 3'}),
+          h('line',{x1:0,x2:640,y1:macdY(0),y2:macdY(0),stroke:'#2b3547',strokeDasharray:'3 3'}),
           data.map((b,i)=>{
             if(!Number.isFinite(b.macdHist))return null;
             const y0=macdY(0),yv=macdY(b.macdHist);
